@@ -10,7 +10,7 @@ allowance bar, live system readings and a bottom app dock to the home screen.
 
 ## Demo
 
-![TV Live Dashboard with fictional demonstration information](docs/images/demo-dashboard.png)
+![Simulated HAL and Codex activity with nine neurons lit and colour-coded pulses in flight](docs/images/demo-dashboard.png)
 
 [View the full-size demo](docs/images/demo-dashboard.png). All activity,
 headlines, readings and personal information in the demo are fictional.

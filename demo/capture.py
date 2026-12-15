@@ -61,10 +61,38 @@ def capture(output, executable=None):
             assert page.locator('#clockTime').inner_text() != '--:--'
             page.evaluate('window.TV_DEMO.publish()')
             assert page.locator('#linkBadge').inner_text() == 'Server online'
+            # Freeze the demo clock before reloading so a slow browser cannot
+            # skip past the short firing pulses while taking the screenshot.
+            page.clock.install(time='2026-01-14T14:41:50Z')
+            page.clock.pause_at('2026-01-14T14:42:00Z')
             page.reload(wait_until='networkidle')
             page.wait_for_function("document.querySelectorAll('.origin.running').length===2")
-            page.evaluate('document.activeElement.blur()')
-            page.wait_for_timeout(500)
+            page.evaluate('document.fonts.ready')
+            page.clock.run_for(800)
+            # Add a second burst to the five routes in the opening demo scene.
+            page.evaluate('''() => {
+                document.activeElement.blur();
+                const routes = [
+                    ['HAL', 'Server', 'Memory'],
+                    ['HAL', 'Server', 'Discord'],
+                    ['Codex', 'Laptop', 'Productivity'],
+                    ['HAL', 'Desktop', 'Development'],
+                    ['Codex', 'Desktop', 'Infrastructure']
+                ];
+                const signals = routes.map(([agent, device, tool]) =>
+                    ({agent, device, tool, at: Date.now() / 1000 + 0.8}));
+                window.receiveActivity(JSON.stringify({running: ['HAL', 'Codex'], signals}));
+            }''')
+            page.clock.run_for(304)
+            assert page.locator('.signal-flow').count() == 9
+            page.evaluate('''() => {
+                for (const dot of document.querySelectorAll('.signal-flow i')) {
+                    for (const motion of dot.getAnimations()) {
+                        motion.pause();
+                        motion.currentTime = 1800;
+                    }
+                }
+            }''')
             assert not errors, errors
             assert not blocked, 'The demo attempted a non-local request'
             output.parent.mkdir(parents=True, exist_ok=True)
