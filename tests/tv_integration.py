@@ -31,13 +31,13 @@ if __name__=='__main__':
         shell('input','keyevent','KEYCODE_HOME')
         wait_foreground('dev.tvlivedashboard')
         browser.close();browser=connect()
-        browser.wait("document.getElementById('linkBadge').innerText==='Home server connected'")
+        browser.wait("document.getElementById('linkBadge').innerText==='Server online'")
         print('PASS: YouTube shortcut and return Home to HAL')
 
         subprocess.run(['docker','stop','--time','3','tv-live-dashboard'],check=True,capture_output=True)
         stopped=True
         browser.evaluate('HALNative.refresh()')
-        browser.wait("document.getElementById('linkBadge').innerText==='Showing saved data'")
+        browser.wait("document.getElementById('linkBadge').innerText==='Server saved'")
         assert browser.evaluate("document.getElementById('clockTime').innerText!=='--:--'")
         browser.evaluate("document.getElementById('firstApp').focus()")
         shell('input','keyevent','KEYCODE_DPAD_CENTER')
@@ -45,7 +45,7 @@ if __name__=='__main__':
         shell('input','keyevent','KEYCODE_HOME')
         wait_foreground('dev.tvlivedashboard')
         browser.close();browser=connect()
-        browser.wait("document.getElementById('linkBadge').innerText==='Showing saved data'")
+        browser.wait("document.getElementById('linkBadge').innerText==='Server saved'")
         print('PASS: offline clock, cached data, Jellyfin shortcut and Home override')
     finally:
         if stopped:subprocess.run(['docker','start','tv-live-dashboard'],check=True,capture_output=True)
@@ -63,7 +63,7 @@ if __name__=='__main__':
         deadline=time.monotonic()+20
         while time.monotonic()<deadline:
             browser.evaluate('HALNative.refresh()')
-            if browser.evaluate("document.getElementById('linkBadge').innerText==='Home server connected'"):break
+            if browser.evaluate("document.getElementById('linkBadge').innerText==='Server online'"):break
             time.sleep(.5)
         else:raise AssertionError('Dashboard did not recover after API readiness')
         print('PASS: live dashboard automatically recovers after the service returns')

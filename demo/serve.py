@@ -21,7 +21,7 @@ class DemoHandler(SimpleHTTPRequestHandler):
         if not allowed:
             self.send_error(403, 'Only demo and web assets are served')
             return None
-        if target.is_file() and target.suffix not in {'.html', '.js', '.css', '.png', '.jpg', '.svg', '.txt'}:
+        if target.is_file() and target.suffix not in {'.html', '.js', '.css', '.png', '.jpg', '.svg', '.txt', '.webp', '.ttf'}:
             self.send_error(403, 'This file type is not served')
             return None
         if target.is_dir() and not (target / 'index.html').is_file():

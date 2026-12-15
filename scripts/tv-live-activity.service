@@ -1,0 +1,13 @@
+[Unit]
+Description=TV Live Dashboard live activity indicators
+
+[Service]
+ExecStart=/usr/bin/python3 %h/Projects/tv-live-dashboard/scripts/watch_activity.py
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target

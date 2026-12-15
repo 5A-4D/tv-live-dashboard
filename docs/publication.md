@@ -1,41 +1,30 @@
 # Portfolio snapshot
 
-Prepared November 20, 2026 as a private, one-time publication of an existing
-Android TV launcher/dashboard. Its portfolio title is TV Live Dashboard.
+The first edition appeared in November 2026. The 15 December 2026 update covers
+TV Live Dashboard 0.2.2, Android build 8. The development workspace and this
+repository remain separate.
 
-## Preparation
+## What changed
 
-- Generalized display branding, application package, device addresses, local
-  account paths, personal names and location settings.
-- Added a fictional browser demo and screenshot using the actual UI.
-- Restricted the demo asset server to static demo/web content.
-- Rewrote operational notes without the private deployment record.
-
-The original source, installed TV, signing key and services were not modified or
-restarted. This repository is not an ongoing development remote.
-
-## Exclusions
-
-Original `state/` and `build/`, API credentials, pairing capabilities, Android
-signing material, actual reminders/calendar/status feeds, hardware captures and
-recovery journals are excluded. Fresh example signing material used for build
-validation also remains uncommitted. Generated APKs are not uploaded.
+The snapshot includes the activity visualiser, an optional host watcher,
+the authenticated activity endpoint, updated native launcher and the new
+home screen. The demo uses the actual renderer with a fictional local feed.
+Its screenshot was generated in Chromium at 1920 × 1080.
 
 ## Validation
 
-- All 30 standard-library regression tests passed in an isolated container.
-- The actual dashboard rendered at 1920 × 1080 with fictional fixtures. Browser
-  checks passed for layout, widgets, week/reminder overlays, remote navigation,
-  app bridge, offline cache and reconnection, with no external page requests or
-  JavaScript errors.
-- The renamed Android app compiled successfully. Its fresh example APK passed
-  Android signature verification (v2/v3); the APK and example signing state were
-  removed after verification.
-- Publication files were checked against private deployment values and scanned
-  for secrets. The new Git history is scanned again before upload.
+- 55 Python tests passed, including API authorisation, stale activity handling,
+  filtering, thumbnail checks and demo-server boundaries.
+- Three Chromium suites exercised navigation, continuous motion, independent
+  agent lights, fading, reduced motion, offline recovery, news and Daily scenes.
+- The Playwright demo check observed no external requests or JavaScript errors.
+- An Android build using fresh example credentials passed v2 and v3 signature
+  verification. The example package was not installed on a physical TV.
 
-These checks cannot guarantee detection of every possible sensitive value.
+## Exclusions
 
-Deprecated Android APIs are retained from the working prototype. Browser tests
-do not establish launcher/Home or cleanup behavior on another TV model; that
-requires separate hardware validation.
+The repository excludes production keys, APKs, runtime data, real calendar
+entries, reminders, session logs, private device identifiers, hardware captures
+and recovery journals. The build instructions generate fresh local example
+credentials. Secret scans and manual review cannot rule out every sensitive
+value.

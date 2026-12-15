@@ -69,7 +69,7 @@ def activity(ready, now, process_started=None):
 
 def storage():
     result = []
-    for path, label in (('/', 'the host system'), ('/srv/storage', 'Media storage')):
+    for path, label in (('/', 'Server system'), ('/srv/storage', 'Media storage')):
         if path != '/' and not os.path.ismount(path):
             continue
         try:
@@ -99,7 +99,7 @@ def reminders(path):
             'unfinished': sum(not item['done'] for item in items),
             'completed': sum(item['done'] for item in items)}
 
-def collect(now=None):
+def collect(now=None, display=None):
     now = time.time() if now is None else now
     heartbeat = read_json(BOT_DATA / 'hal-heartbeat.json')
     heartbeat_age = age(heartbeat.get('timestamp'), now)
@@ -129,15 +129,25 @@ def collect(now=None):
         uptime = None
     ready = heartbeat.get('ready') is True and heartbeat_age is not None and 0 <= heartbeat_age <= 45
     started = timestamp(containers.get('hal-discord', {}).get('started_at'))
-    return {'schema': 1, 'collected_at': now, 'host': {'name': 'the host', 'uptime_seconds': uptime, 'storage': storage()},
+    snapshot = {'schema': 1, 'collected_at': now, 'host': {'name': 'Server', 'uptime_seconds': uptime, 'storage': storage()},
             'hal': {'ready': ready, 'activity': activity(ready, now, started),
                        'heartbeat_age_seconds': round(heartbeat_age, 1) if heartbeat_age is not None else None},
             'services': services, 'reminders': reminders(REMINDERS)}
 
+    if display is not None:
+        snapshot['signals'] = display.signals(read_json(BOT_DATA / 'live-progress.json'),
+            Path.home() / '.codex/sessions', now, ready, started, timestamp)
+    return snapshot
+
+
 if __name__ == '__main__':
+    import display_activity
+    readings = display_activity.measurements()
+    snapshot = collect(display=display_activity)
+    snapshot['host'].update(readings)
     destination = ROOT / 'state/feed/snapshot.json'
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_suffix('.tmp')
-    temporary.write_text(json.dumps(collect(), ensure_ascii=False, allow_nan=False) + '\n')
+    temporary.write_text(json.dumps(snapshot, ensure_ascii=False, allow_nan=False) + '\n')
     temporary.chmod(0o600)
     os.replace(temporary, destination)

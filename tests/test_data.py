@@ -37,6 +37,20 @@ class DataTests(unittest.TestCase):
             self.assertEqual(result['unfinished'], 3)
             self.assertEqual(result['completed'], 1)
 
+    def test_installed_client_sees_hal_container_and_heartbeat(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            service = {'name': 'hal-discord', 'state': 'running', 'health': 'healthy'}
+            report = {'checked_at': 999, 'docker_ok': True, 'containers': [service]}
+            (root/'container-status.json').write_text(json.dumps(report))
+            (root/'hal-heartbeat.json').write_text(json.dumps({'timestamp': 998, 'ready': True}))
+            with patch.object(collector, 'BOT_DATA', root), patch.object(collector, 'REMINDERS', root/'missing'):
+                result = collector.collect(now=1000)
+            entry = next(s for s in result['services'] if s['id'] == 'hal-discord')
+            self.assertEqual(entry['label'], 'HAL')
+            self.assertTrue(entry['online'])
+            self.assertTrue(result['hal']['ready'])
+
     def test_old_reports_cannot_claim_online_services(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -71,6 +85,40 @@ class DataTests(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+    def test_activity_auth_change_and_expiry(self):
+        import os
+        import time
+        with tempfile.TemporaryDirectory() as folder, patch.object(api,'FEED',Path(folder)/'snapshot.json'):
+            path = Path(folder)/'activity.json'
+            path.write_text(json.dumps({'running':['HAL'],'signals':[]}))
+            with api.ThreadingHTTPServer(('127.0.0.1',0),api.Handler) as server:
+                server.token='test'
+                thread=threading.Thread(target=server.serve_forever,daemon=True)
+                thread.start()
+                url='http://127.0.0.1:%d/api/activity' % server.server_port
+                request=Request(url,headers={'Authorization':'Bearer test'})
+                try:
+                    with self.assertRaises(HTTPError) as error:
+                        urlopen(request)
+                    self.assertEqual(error.exception.code,403)
+                    with patch.object(api,'ALLOWED_CLIENTS',{'127.0.0.1'}):
+                        with self.assertRaises(HTTPError) as error:
+                            urlopen(url)
+                        self.assertEqual(error.exception.code,403)
+                        state=json.load(urlopen(request))
+                        self.assertEqual(state['running'],['HAL'])
+                        request.add_header('X-Activity-Revision',state['revision'])
+                        update=threading.Timer(.15,lambda:path.write_text('{"running":[],"signals":[]}'))
+                        update.start()
+                        self.assertEqual(json.load(urlopen(request,timeout=2))['running'],[])
+                        update.join()
+                        os.utime(path,(time.time()-10,)*2)
+                        with self.assertRaises(HTTPError) as error:
+                            urlopen(request)
+                        self.assertEqual(error.exception.code,503)
+                finally:
+                    server.shutdown()
 
     def test_failed_collector_is_marked_stale(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(api,'FEED',Path(directory)/'missing'):

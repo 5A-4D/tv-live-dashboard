@@ -43,11 +43,11 @@ class Browser:
 if __name__ == '__main__':
     browser = Browser()
     try:
-        browser.wait("document.getElementById('linkBadge').innerText === 'Home server connected'")
+        browser.wait("document.getElementById('linkBadge').innerText === 'Server online'")
         assert browser.evaluate("typeof window.halKey==='function' && document.getElementById('clockTime').innerText!=='--:--'")
         assert browser.evaluate("document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth")
         assert browser.evaluate("document.querySelectorAll('.headline').length===4")
-        assert browser.evaluate("document.querySelectorAll('.usage-window').length>=1")
+        assert browser.evaluate("document.querySelectorAll('.usage-bar').length>=1")
         browser.evaluate("document.getElementById('workButton').click()")
         assert browser.evaluate("document.querySelectorAll('.work-day').length===7")
         browser.evaluate("window.halKey('back')")

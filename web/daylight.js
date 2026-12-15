@@ -48,6 +48,7 @@
     if(!force&&lastMinute===minute)return lastState;
     var state=calculate(now);if(!state)return lastState;
     lastMinute=minute;lastState=state;
+    if(window.refreshDailyScene)window.refreshDailyScene(cacheKey);
     if(force){
       layer.classList.add('scene-instant');var generation=++instantGeneration;
       requestAnimationFrame(function(){requestAnimationFrame(function(){

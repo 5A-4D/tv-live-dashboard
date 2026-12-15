@@ -30,10 +30,36 @@ phone-signal state is writable.
 The companion HAL reader is not vendored. Calendar/usage collection requires
 its separately configured runtime. The fictional demo needs neither integration.
 
+## Activity indicators
+
+The foreground TV listens at `/api/activity` through its native client. The
+activity endpoint uses the same source allowlist and bearer key as the dashboard.
+It returns a changed revision or a heartbeat after four seconds. A stale watcher
+disables these fast updates. The dashboard continues its normal polling.
+
+For a live deployment, review the host paths in `scripts/collect_feed.py` and
+the user service template. The optional watcher reads local HAL progress and
+a bounded tail of recent Codex session files. It writes only agent status and
+events with tool category, device and time into `state/feed/activity.json`.
+Keep session permissions private. Do not mount session files in the API container.
+
+Adjust the checkout path in `scripts/tv-live-activity.service` before installing
+it on a Linux host with systemd user services.
+
+```sh
+install -Dm644 scripts/tv-live-activity.service "$HOME/.config/systemd/user/tv-live-activity.service"
+systemctl --user daemon-reload
+systemctl --user enable --now tv-live-activity.service
+```
+
+The collector reports only the local server. Desktop and Laptop colours in the
+fictional demo illustrate the renderer's support for additional event sources.
+The optional fixed phone receiver is separate from the activity map.
+
 ## Android and targets
 
 `init_example_config.py` creates fresh example state for build verification.
-For live use, configure the endpoint pin in `MainActivity.java`, network-security
+For live use, configure both endpoint pins in `MainActivity.java`, network-security
 resource, API/source allowlists, and device targets in the deployment references.
 Keep a stable private signing key for app updates; this snapshot's fresh example
 signer cannot update an existing app signed with a different key.

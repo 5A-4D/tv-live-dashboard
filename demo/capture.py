@@ -33,14 +33,19 @@ def capture(output, executable=None):
         page.on('pageerror', lambda error: errors.append(str(error)))
         try:
             page.goto(origin + '/demo/', wait_until='networkidle')
-            page.wait_for_function("document.getElementById('reminderCount').textContent === '4'")
+            page.wait_for_function("document.getElementById('reminderCount').textContent === '4 open'")
             assert not errors, errors
             assert not blocked, 'The demo attempted a non-local request'
-            assert page.locator('.brand').inner_text().find('FICTIONAL') >= 0
-            assert 'Riley' in page.locator('#greeting').inner_text()
+            assert 'fictional' in page.locator('.demo-note').inner_text().lower()
+            assert page.locator('.origin.running').count() == 2
+            assert page.locator('.signal-flow i').count() >= 4
+            assert page.locator('.story-thumbnail').count() == 4
+            assert page.locator('.stat').count() == 4
             assert page.locator('.reminder-row').count() == 4
             assert page.locator('.headline').count() == 4
-            assert page.locator('.usage-window').count() == 2
+            assert page.locator('.usage-bar').count() == 1
+            assert '82% left' in page.locator('#codexPreview').inner_text()
+            assert page.evaluate("document.querySelector('.usage-bar').getBoundingClientRect().right < document.getElementById('newsPanel').getBoundingClientRect().left")
             assert page.evaluate('document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth')
             page.locator('#workButton').click()
             assert page.locator('.work-day').count() == 7
@@ -52,19 +57,21 @@ def capture(output, executable=None):
             page.evaluate("window.halKey('ok')")
             assert page.evaluate("window.TV_DEMO_LAST_ACTION === 'com.google.android.youtube.tv'")
             page.evaluate('window.receiveNetworkError()')
-            assert page.locator('#linkBadge').inner_text() == 'Showing saved data'
+            assert page.locator('#linkBadge').inner_text() == 'Server saved'
             assert page.locator('#clockTime').inner_text() != '--:--'
             page.evaluate('window.TV_DEMO.publish()')
-            assert page.locator('#linkBadge').inner_text() == 'Home server connected'
+            assert page.locator('#linkBadge').inner_text() == 'Server online'
+            page.reload(wait_until='networkidle')
+            page.wait_for_function("document.querySelectorAll('.origin.running').length===2")
             page.evaluate('document.activeElement.blur()')
             page.wait_for_timeout(500)
             assert not errors, errors
             assert not blocked, 'The demo attempted a non-local request'
             output.parent.mkdir(parents=True, exist_ok=True)
-            page.screenshot(path=str(output), full_page=False, animations='disabled')
+            page.screenshot(path=str(output), full_page=False, animations='allow')
             result = {'viewport': '1920x1080', 'fictional_data_only': True,
                       'external_requests': len(blocked), 'javascript_errors': len(errors),
-                      'checks': ['layout', 'widgets', 'week view', 'reminder details',
+                      'checks': ['layout', 'widgets', 'activity flow', 'weekly bar', 'week view', 'reminder details',
                                  'remote navigation', 'app bridge', 'offline cache', 'recovery'],
                       'screenshot': str(output.relative_to(ROOT))}
             print(json.dumps(result))

@@ -1,11 +1,14 @@
 """Private TV dashboard API and a separate, narrowly scoped phone signal receiver."""
 import concurrent.futures
+import base64
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 import hashlib
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import html
+from html.parser import HTMLParser
+import io
 import json
 import math
 import os
@@ -13,9 +16,11 @@ from pathlib import Path
 import re
 import threading
 import time
+import unicodedata
 import urllib.request
 from urllib.parse import urlencode, urlsplit
 import xml.etree.ElementTree as ET
+from PIL import Image, ImageOps
 
 FEED = Path(os.getenv('FEED_PATH', '/feed/snapshot.json'))
 TOKEN_PATH = Path(os.getenv('TOKEN_PATH', '/run/secrets/dashboard_token'))
@@ -24,8 +29,16 @@ TEAMS_STATE = Path(os.getenv('TEAMS_STATE_PATH', '/signals/teams.json'))
 TEAMS_LOCK = threading.Lock()
 ALLOWED_CLIENTS = frozenset(os.getenv('ALLOWED_CLIENTS', '192.0.2.20,192.0.2.10').split(','))
 NEWS_FEEDS = (
-    ('BBC World', 'https://feeds.bbci.co.uk/news/world/rss.xml'),
+    ('NPR National', 'https://feeds.npr.org/1003/rss.xml'),
+    ('NPR Politics', 'https://feeds.npr.org/1014/rss.xml'),
+    ('BBC US & Canada', 'https://feeds.bbci.co.uk/news/world/us_and_canada/rss.xml'),
+    ('NPR Business', 'https://feeds.npr.org/1006/rss.xml'),
+    ('NPR Science', 'https://feeds.npr.org/1007/rss.xml'),
+    ('NPR Health', 'https://feeds.npr.org/1128/rss.xml'),
+    ('NPR Culture', 'https://feeds.npr.org/1008/rss.xml'),
+    ('NPR Sports', 'https://feeds.npr.org/1055/rss.xml'),
     ('Ars Technica', 'https://feeds.arstechnica.com/arstechnica/index'),
+    ('BBC World', 'https://feeds.bbci.co.uk/news/world/rss.xml'),
 )
 NEWS = {'checked_at': None, 'items': [], 'unavailable_sources': []}
 WEATHER = {'available': False, 'checked_at': None, 'location': 'Lakeview', 'unit': '°F'}
@@ -40,6 +53,135 @@ OUTAGE_SOURCES = (
 )
 OUTAGES = {'checked_at': None, 'items': [], 'unavailable_sources': [], 'source_count': len(OUTAGE_SOURCES)}
 LOCK = threading.Lock()
+IMAGE_LOCK = threading.Lock()
+IMAGE_CACHE = {}
+IMAGE_HOSTS = frozenset(('npr.brightspotcdn.com', 'media.npr.org', 'ichef.bbci.co.uk',
+                         'cdn.arstechnica.net', 'earthquake.usgs.gov'))
+
+
+def trusted_image_url(url):
+    if not isinstance(url, str) or len(url) > 4096:
+        return False
+    try:
+        parts = urlsplit(url)
+        return (parts.scheme == 'https' and parts.hostname in IMAGE_HOSTS and parts.port in (None, 443)
+                and not parts.username and not parts.password and '/tracking/' not in parts.path)
+    except ValueError:
+        return False
+
+
+class ImageRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, message, headers, newurl):
+        if not trusted_image_url(newurl):
+            raise ValueError('Untrusted image redirect')
+        return super().redirect_request(request, response, code, message, headers, newurl)
+
+
+def read_image_asset(url, limit=500_000):
+    if not trusted_image_url(url):
+        raise ValueError('Untrusted image source')
+    request = urllib.request.Request(url, headers={'User-Agent': 'HALHome/0.1 (personal news thumbnails)'})
+    with urllib.request.build_opener(ImageRedirects()).open(request, timeout=4) as response:
+        body = response.read(limit + 1)
+    if len(body) > limit:
+        raise ValueError('Image asset too large')
+    return body
+
+
+class FeedImages(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.urls = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == 'img':
+            attrs = dict(attrs)
+            if attrs.get('src'):
+                self.urls.append(attrs['src'])
+
+
+def rss_image_url(item):
+    media = '{http://search.yahoo.com/mrss/}'
+    candidates = [node.get('url') for node in item.iter(media + 'thumbnail')]
+    candidates += [node.get('url') for node in item.iter(media + 'content')
+                   if node.get('medium') == 'image' or (node.get('type') or '').startswith('image/')]
+    candidates += [node.get('url') for node in item.findall('enclosure') if (node.get('type') or '').startswith('image/')]
+    parser = FeedImages()
+    parser.feed(item.findtext('{http://purl.org/rss/1.0/modules/content/}encoded') or item.findtext('description') or '')
+    candidates += parser.urls
+    for url in candidates:
+        if not trusted_image_url(url):
+            continue
+        if urlsplit(url).hostname == 'npr.brightspotcdn.com':
+            url = re.sub(r'/resize/[^/]+/', '/resize/240x160/', url)
+            url = re.sub(r'/quality/\d+/', '/quality/65/', url)
+        return url
+    return None
+
+
+def thumbnail_jpeg(body, is_map=False):
+    with Image.open(io.BytesIO(body)) as source:
+        if source.format not in ('JPEG', 'PNG', 'WEBP') or min(source.size) < 40 or source.width*source.height > 4_000_000:
+            raise ValueError('Unsupported thumbnail image')
+        source.seek(0)
+        image = ImageOps.exif_transpose(source).convert('RGB')
+        if is_map:
+            small = ImageOps.contain(image, (160, 100), Image.Resampling.LANCZOS)
+            image = Image.new('RGB', (160, 100), '#18283a')
+            image.paste(small, ((160-small.width)//2, (100-small.height)//2))
+        else:
+            image = ImageOps.fit(image, (160, 100), Image.Resampling.LANCZOS)
+        image.info.clear()
+        for quality in (65, 50, 35):
+            output = io.BytesIO()
+            image.save(output, format='JPEG', quality=quality, optimize=True)
+            if output.tell() <= 6000:
+                return 'data:image/jpeg;base64,' + base64.b64encode(output.getvalue()).decode('ascii')
+    return ''
+
+
+def story_thumbnail(item):
+    key = item.get('image_url') or (item.get('id', '') if item.get('source') == 'USGS Earthquakes' else '')
+    if not key:
+        return ''
+    now = time.time()
+    with IMAGE_LOCK:
+        cached = IMAGE_CACHE.get(key)
+    if cached and now-cached[0] < (21600 if cached[1] else 600):
+        return cached[1]
+    result = ''
+    try:
+        url = item.get('image_url')
+        is_map = item.get('source') == 'USGS Earthquakes'
+        if is_map:
+            ident = item.get('id', '').removeprefix('usgs:')
+            if not re.fullmatch(r'[a-zA-Z0-9_-]{1,80}', ident):
+                raise ValueError('Invalid earthquake image ID')
+            detail = json.loads(read_image_asset('https://earthquake.usgs.gov/earthquakes/feed/v1.0/detail/' + ident + '.geojson', 2_000_000))
+            products = detail.get('properties', {}).get('products', {}).get('shakemap', [])
+            contents = products[0].get('contents', {}) if products else {}
+            url = next((contents[name].get('url') for name in ('download/pin-thumbnail.png', 'download/intensity.jpg') if name in contents), None)
+        if url:
+            result = thumbnail_jpeg(read_image_asset(url), is_map=is_map)
+    except Exception:
+        # Missing/broken images never suppress headlines or log publisher payloads.
+        pass
+    with IMAGE_LOCK:
+        if len(IMAGE_CACHE) >= 256:
+            IMAGE_CACHE.pop(next(iter(IMAGE_CACHE)))
+        IMAGE_CACHE[key] = (now, result)
+    return result
+
+
+def add_news_images(items):
+    candidates = [item for item in items if item.get('image_url') or item.get('source') == 'USGS Earthquakes'][:96]
+    budget = 350_000  # Keep embedded photos comfortably inside the native 1 MB snapshot limit.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        for item, image in zip(candidates, pool.map(story_thumbnail, candidates)):
+            if image and len(image) <= budget:
+                item['image'] = image
+                budget -= len(image)
+    return items
 
 def number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
@@ -109,7 +251,7 @@ def fetch_weather():
         'current': 'temperature_2m,apparent_temperature,weather_code,wind_speed_10m',
         'daily': 'temperature_2m_max,temperature_2m_min,precipitation_probability_max',
         'temperature_unit': 'fahrenheit', 'wind_speed_unit': 'mph', 'precipitation_unit': 'inch',
-        'timeformat': 'unixtime', 'timezone': 'America/Chicago', 'forecast_days': 2})
+        'timeformat': 'unixtime', 'timezone': 'UTC', 'forecast_days': 2})
     request = urllib.request.Request('https://api.open-meteo.com/v1/forecast?' + query,
                                     headers={'User-Agent': 'HALHome/0.1 (personal weather display)'})
     with urllib.request.urlopen(request, timeout=12) as response:
@@ -134,7 +276,7 @@ def useful_alerts(snapshot, now):
     def add(key, message, severity='warning'):
         alerts.append({'id': key, 'message': message, 'severity': severity})
     if snapshot.get('feed_stale'):
-        add('feed', 'Home server status is out of date')
+        add('feed', 'Server status is out of date')
         return alerts
     services = snapshot.get('services', [])
     if not services or any(service.get('stale') for service in services):
@@ -254,6 +396,160 @@ def update_outages():
         previous=refresh_outages(previous)
         time.sleep(300)
 
+def earthquake_headline(title):
+    return bool(re.search(r'\b(?:earthquakes?|quakes?|aftershocks?|tsunamis?)\b', title, re.IGNORECASE))
+
+
+def major_world_news(title):
+    """High-impact international stories eligible for the US-focused news selection."""
+    title = title.casefold()
+    if re.search(r'\b(could|might|may|anniversary|years? ago|history|explained)\b', title):
+        return False
+    if re.search(r'\b(declares? war|ceasefire (?:deal|agreement)|nuclear (?:attack|accident)|military coup|president.{0,40}(?:assassinated|overthrown))\b', title):
+        return True
+    if re.search(r'\b(president|prime minister|pope)\b.{0,45}\b(dies|dead|resigns?|elected|wins?|assassinated)\b|\b(elected|wins?)\b.{0,40}\b(president|prime minister)\b', title):
+        return True
+    if re.search(r'\b(launch\w*.{0,20}invasion|declares?.{0,30}global.{0,20}(?:health )?emergency)\b', title):
+        return True
+    return bool(re.search(r'\b(?:kills?|killed|dead|deaths?)\b.{0,30}\b[1-9][0-9]{2,}\b|\b[1-9][0-9]{2,}\b.{0,30}\b(?:killed|dead|deaths?)\b', title))
+
+
+def major_earthquake_news(title):
+    """Only catastrophe-scale quake coverage, never a routine magnitude report."""
+    title = title.casefold()
+    if not earthquake_headline(title) or re.search(
+            r'\b(could|might|anniversary|years? ago|history|explained|prediction|opinion)\b', title):
+        return False
+    return major_world_news(title) or bool(re.search(
+        r'\b(catastrophic|devastating|mass casualties|widespread (?:destruction|devastation)|national emergency)\b'
+        r'|\b(?:hundreds|thousands)\b.{0,35}\b(?:dead|killed|missing|displaced)\b'
+        r'|\b(?:kills?|killed)\b.{0,20}\b(?:hundreds|thousands)\b', title))
+
+
+def news_breaking_reason(title, categories):
+    """Publisher alerts or significant current events, across news categories."""
+    title = title.casefold()
+    tech = r'\b(cloudflare|microsoft 365|azure|aws|openai|chatgpt|discord|tailscale|cloud service|website|server)\b'
+    if re.search(tech, title) and re.search(r'\b(outage|outages|disruption|down)\b', title):
+        return None
+    if re.search(r'\b(could|might|anniversary|years? (?:ago|after)|prediction|explained|opinion|preview)\b', title):
+        return None
+    if earthquake_headline(title):
+        return 'Major developing world event' if major_earthquake_news(title) else None
+    if re.match(r'^breaking(?:\s+news)?\s*[:\-–—!]', title) or any(
+            category in ('breaking', 'breaking news', 'urgent', 'news alert') for category in categories):
+        return 'Publisher breaking-news alert'
+    if major_world_news(title):
+        return 'Major developing world event'
+    rules = (
+        (r'\b(hurricane|typhoon|tornado|wildfire|floods?|flooding)\b', r'\b(landfall|emergency|evacuat\w*|kills?|killed|deaths?|dead)\b', 'Major natural disaster'),
+        (r'\b(shooting|explosion|bombing|plane crash|train crash|bridge collapse|terror(?:ist)? attack)\b', r'\b(kills?|killed|deaths?|dead|emergency|injured)\b', 'Major public-safety incident'),
+        (r'\b(supreme court|federal court|appeals court)\b', r'\b(rules?|strikes down|blocks?|overturns?|upholds?)\b', 'Major court decision'),
+        (r'\b(president|congress|senate|government|governor)\b', r'\b(resigns?|impeach\w*|assassin\w*|declares? (?:an? )?emergency|shuts? down|shutdown begins|passes? .{0,25}(?:law|bill))\b', 'Major government development'),
+        (r'\b(election|presidential race|senate race|governor race)\b', r'\b(wins?|elected|results? confirmed|concedes?|called for)\b', 'Election result'),
+        (r'\b(federal reserve|fed|stock market|wall street|bank)\b', r'\b(cuts? .{0,20}rates?|raises? .{0,20}rates?|crash\w*|collaps\w*|emergency|fails?|failure|trading halt)\b', 'Major financial development'),
+        (r'\b(cdc|fda|who|health|outbreak|pandemic|epidemic)\b', r'\b(emergency|declares?|approves?|recalls?|deadly|deaths?)\b', 'Major public-health development'),
+    )
+    for subject, action, reason in rules:
+        if re.search(subject, title) and re.search(action, title):
+            return reason
+    return None
+
+
+def informative_news_title(title):
+    """Keep headlines that state information rather than ask the viewer to click."""
+    title = unicodedata.normalize('NFKC', html.unescape(title or ''))
+    return bool(title.strip()) and not re.search(
+        r'[?¿‽⁇⁈⁉]|\b(?:here[’\']s what|what you need to know|everything you need to know|'
+        r'click (?:here|to)|read (?:on|more) to find out)\b', title, re.IGNORECASE)
+
+
+class NewsSummaryText(HTMLParser):
+    """Extract publisher prose, keeping markup and embedded media out of summaries."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self.hidden = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ('script', 'style'):
+            self.hidden += 1
+        if tag in ('p', 'div', 'br', 'li') and not self.hidden:
+            self.parts.append(' ')
+
+    def handle_endtag(self, tag):
+        if tag in ('script', 'style'):
+            self.hidden = max(0, self.hidden - 1)
+        if tag in ('p', 'div', 'li') and not self.hidden:
+            self.parts.append(' ')
+
+    def handle_data(self, data):
+        if not self.hidden:
+            self.parts.append(data)
+
+
+def news_summary(item, title, limit=240):
+    """Use complete publisher sentences where possible, never invent an answer."""
+    for field in ('description', '{http://purl.org/rss/1.0/modules/content/}encoded'):
+        parser = NewsSummaryText()
+        parser.feed((item.findtext(field) or '')[:20000])
+        prose = ' '.join(''.join(parser.parts).split())
+        prose = re.split(r'\b(?:read (?:the full (?:article|story)|more)|click here|continue reading)\b',
+                         prose, maxsplit=1, flags=re.IGNORECASE)[0].strip()
+        if not prose or prose.casefold().rstrip('.…') == title.casefold().rstrip('.…'):
+            continue
+        sentences = re.split(r'(?<=[.!?])\s+(?=[A-Z0-9“\"\'])', prose)
+        selected = []
+        for sentence in sentences:
+            if not informative_news_title(sentence):
+                continue
+            if len(' '.join(selected + [sentence])) > limit:
+                if not selected:
+                    selected = [sentence[:limit-1].rsplit(' ', 1)[0].rstrip(' ,;:') + '…']
+                break
+            selected.append(sentence)
+            if len(selected) == 2:
+                break
+        if selected:
+            return ' '.join(selected)
+    return ''
+
+
+def select_news(label, body, now):
+    root = ET.fromstring(body)
+    if root.tag != 'rss' or root.find('channel') is None:
+        raise ValueError('Not a news RSS feed')
+    selected = []
+    for item in root.findall('./channel/item')[:100]:
+        title = clean_text(item.findtext('title'), limit=5000)
+        if not informative_news_title(title):
+            continue
+        title = title[:250]
+        url = (item.findtext('link') or '').strip()
+        parts = urlsplit(url)
+        if parts.scheme != 'https' or not parts.hostname or parts.username or parts.password:
+            url = ''
+        published = outage_time(item.findtext('pubDate'))
+        is_quake = earthquake_headline(title)
+        if is_quake and not major_earthquake_news(title):
+            continue
+        if label == 'BBC World' and not (major_world_news(title) or major_earthquake_news(title)):
+            continue
+        categories = [clean_text(node.text).casefold() for node in item.findall('category')]
+        reason = news_breaking_reason(title, categories)
+        breaking_for = 43200
+        breaking = bool(reason and published is not None and -300 <= now-published < breaking_for)
+        identity = url.split('?', 1)[0].split('#', 1)[0] if url else label + ':' + title
+        selected.append({'id': 'news:' + hashlib.sha256(identity.encode()).hexdigest(),
+                         'title': title, 'summary': news_summary(item, title),
+                         'source': label, 'url': url, 'published_at': published,
+                         'image_url': rss_image_url(item),
+                         'checked_at': now, 'breaking': breaking, 'breaking_until': published + breaking_for if breaking else None,
+                         'breaking_reason': reason if breaking else None,
+                         'region': 'International' if label == 'BBC World' else 'US-focused',
+                         'breaking_priority': 3 if reason == 'Major developing world event' else 2})
+    return [item for item in selected if item['breaking']] + [item for item in selected if not item['breaking']][:10]
+
 def fetch_news(source):
     label, url = source
     request = urllib.request.Request(url, headers={'User-Agent': 'HALHome/0.1 (personal RSS display)'})
@@ -261,26 +557,61 @@ def fetch_news(source):
         body = response.read(2_000_001)
     if len(body) > 2_000_000:
         raise ValueError('Feed exceeds maximum size')
-    root = ET.fromstring(body)
-    return [{'title': clean_text(item.findtext('title')), 'source': label}
-            for item in root.findall('.//item')[:5] if clean_text(item.findtext('title'))]
+    return select_news(label, body, time.time())
+
+def refresh_news(previous):
+    current, failed = {}, []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [(label, pool.submit(fetch_news, (label, url))) for label, url in NEWS_FEEDS]
+        for label, future in futures:
+            try:
+                current[label] = future.result()
+            except Exception:
+                failed.append(label)
+                current[label] = previous.get(label, [])
+    now, items, seen = time.time(), [], set()
+    # Interleave topics and sources so technology cannot dominate the panel.
+    candidates = []
+    for index in range(max((len(source) for source in current.values()), default=0)):
+        for label, _ in NEWS_FEEDS:
+            if index >= len(current[label]):
+                continue
+            item = current[label][index]
+            if not number(item.get('checked_at')) or not -5 <= now-item['checked_at'] < 3600:
+                continue
+            candidates.append(item)
+    candidates.sort(key=lambda item: (not bool(item.get('breaking')), item['source'] in failed,
+                                    item.get('region') not in ('US', 'US-focused') if item.get('breaking') else False,
+                                    -item.get('breaking_priority', 2) if item.get('breaking') else 0,
+                                    -(item.get('published_at') or 0) if item.get('breaking') else 0))
+    quake_count = 0
+    for item in candidates:
+        if not informative_news_title(item.get('title')):
+            continue
+        key = item['title'].casefold()
+        identity = item.get('id', key)
+        if key in seen or identity in seen:
+            continue
+        if earthquake_headline(item['title']):
+            if not major_earthquake_news(item['title']) or quake_count >= 1:
+                continue
+            quake_count += 1
+        seen.update((key, identity))
+        items.append(item)
+    with LOCK:
+        NEWS.update(checked_at=now, items=items[:200], unavailable_sources=failed)
+    # Publish text promptly, then enrich the same selected stories with bounded cached thumbnails.
+    enriched = add_news_images([dict(item) for item in items[:200]])
+    with LOCK:
+        NEWS.update(items=enriched)
+    return current
 
 def update_news():
+    previous = {}
     while True:
-        sources, failed = [], []
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-            futures = [(label, pool.submit(fetch_news, (label, url))) for label, url in NEWS_FEEDS]
-            for label, future in futures:
-                try:
-                    sources.append(future.result())
-                except Exception:
-                    failed.append(label)
-        items = [source[index] for index in range(5) for source in sources if index < len(source)]
-        with LOCK:
-            if items:
-                NEWS.update(checked_at=time.time(), items=items)
-            NEWS['unavailable_sources'] = failed
-        time.sleep(900)
+        started = time.monotonic()
+        previous = refresh_news(previous)
+        time.sleep(max(1, 300-(time.monotonic()-started)))
 
 def dashboard():
     try:
@@ -307,6 +638,25 @@ def dashboard():
     snapshot['alerts'] = useful_alerts(snapshot, now)
     snapshot['teams'] = teams_status()
     return snapshot
+
+def activity_update(previous):
+    """Wait for a change or send a heartbeat. A stale producer never reports busy."""
+    path = FEED.with_name('activity.json')
+    deadline = time.monotonic() + 4
+    while True:
+        try:
+            stat = path.stat()
+            if stat.st_size > 16384 or not -2 <= time.time() - stat.st_mtime <= 6:
+                return None
+            raw = path.read_bytes()
+            revision = hashlib.sha256(raw).hexdigest()[:24]
+            if previous != revision or time.monotonic() >= deadline:
+                state = json.loads(raw)
+                return {'revision': revision, 'running': state['running'], 'signals': state['signals']}
+        except (OSError, ValueError, TypeError, KeyError):
+            return None
+        time.sleep(.08)
+
 
 class Handler(BaseHTTPRequestHandler):
     server_version = 'HALHome'
@@ -337,6 +687,10 @@ class Handler(BaseHTTPRequestHandler):
                   ' allowed_source=' + str(self.client_address[0] in ALLOWED_CLIENTS) +
                   ' valid_token=' + str(hmac.compare_digest(supplied, expected)), flush=True)
             self.respond(403, {'error': 'Forbidden'})
+            return
+        if self.path == '/api/activity':
+            update = activity_update(self.headers.get('X-Activity-Revision'))
+            self.respond(200 if update else 503, update or {'error': 'Activity unavailable'})
             return
         if self.path != '/api/dashboard':
             self.respond(404, {'error': 'Not found'})

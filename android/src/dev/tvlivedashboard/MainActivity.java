@@ -51,6 +51,8 @@ public class MainActivity extends Activity {
     private static final String TAG = "HALHome";
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService activityWorker = Executors.newFixedThreadPool(2);
+    private volatile int activityGeneration;
     private final Set<String> launchable = Collections.synchronizedSet(new HashSet<String>());
     private final AtomicBoolean refreshing = new AtomicBoolean(false);
     private WebView web;
@@ -95,7 +97,7 @@ public class MainActivity extends Activity {
                 String path = request.getUrl().getPath();
                 if (path == null || path.contains("..") || path.contains("\\")) return emptyResponse();
                 if (path.equals("/")) path = "/index.html";
-                String type = path.endsWith(".html") ? "text/html" : path.endsWith(".css") ? "text/css" : path.endsWith(".js") ? "application/javascript" : path.endsWith(".svg") ? "image/svg+xml" : path.endsWith(".png") ? "image/png" : path.endsWith(".jpg") || path.endsWith(".jpeg") ? "image/jpeg" : path.endsWith(".webp") ? "image/webp" : "application/octet-stream";
+                String type = path.endsWith(".ttf") ? "font/ttf" : path.endsWith(".html") ? "text/html" : path.endsWith(".css") ? "text/css" : path.endsWith(".js") ? "application/javascript" : path.endsWith(".svg") ? "image/svg+xml" : path.endsWith(".png") ? "image/png" : path.endsWith(".jpg") || path.endsWith(".jpeg") ? "image/jpeg" : path.endsWith(".webp") ? "image/webp" : "application/octet-stream";
                 try {
                     WebResourceResponse response = new WebResourceResponse(type, type.startsWith("image/") ? null : "UTF-8", getAssets().open("web" + path));
                     Map<String, String> headers = new HashMap<>();
@@ -119,9 +121,9 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onWindowFocusChanged(boolean focus) { super.onWindowFocusChanged(focus); if (focus) immersive(); }
-    @Override protected void onResume() { super.onResume(); active = true; web.onResume(); web.resumeTimers(); js("if(window.halVisibility)window.halVisibility(true)"); ui.removeCallbacks(poll); ui.post(poll); }
-    @Override protected void onPause() { active = false; js("if(window.halVisibility)window.halVisibility(false)"); ui.removeCallbacks(poll); web.onPause(); web.pauseTimers(); super.onPause(); }
-    @Override protected void onDestroy() { active = false; ui.removeCallbacks(poll); worker.shutdownNow(); web.removeJavascriptInterface("HALNative"); web.destroy(); super.onDestroy(); }
+    @Override protected void onResume() { super.onResume(); active = true; web.onResume(); web.resumeTimers(); js("if(window.halVisibility)window.halVisibility(true)"); ui.removeCallbacks(poll); ui.post(poll); watchActivity(); }
+    @Override protected void onPause() { active = false; activityGeneration++; js("if(window.halVisibility)window.halVisibility(false)"); ui.removeCallbacks(poll); web.onPause(); web.pauseTimers(); super.onPause(); }
+    @Override protected void onDestroy() { active = false; ui.removeCallbacks(poll); worker.shutdownNow(); activityWorker.shutdownNow(); web.removeJavascriptInterface("HALNative"); web.destroy(); super.onDestroy(); }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         String key = null;
@@ -233,9 +235,46 @@ public class MainActivity extends Activity {
         });
     }
 
+    // A separate, small long poll lets new turns appear while the larger dashboard is idle.
+    private void watchActivity() {
+        if (!active || !ready) return;
+        final int generation = ++activityGeneration;
+        activityWorker.execute(() -> {
+            String revision = "";
+            while (active && generation == activityGeneration) {
+                HttpURLConnection connection = null;
+                try {
+                    connection = (HttpURLConnection) new URL("http://192.0.2.10:8768/api/activity").openConnection();
+                    connection.setInstanceFollowRedirects(false);
+                    connection.setUseCaches(false);
+                    connection.setConnectTimeout(2500);
+                    connection.setReadTimeout(6500);
+                    connection.setRequestProperty("Authorization", "Bearer " + config.getString("token"));
+                    connection.setRequestProperty("X-Activity-Revision", revision);
+                    if (connection.getResponseCode() != 200) throw new IllegalStateException();
+                    String value = readText(connection.getInputStream(), 16384);
+                    JSONObject update = new JSONObject(value);
+                    revision = update.getString("revision");
+                    if (active && generation == activityGeneration) {
+                        js("window.receiveActivity(" + JSONObject.quote(value) + ")");
+                    }
+                } catch (Exception unavailable) {
+                    revision = "";
+                    if (active && generation == activityGeneration) {
+                        js("window.receiveActivity(null)");
+                        try { Thread.sleep(1500); } catch (InterruptedException stop) { return; }
+                    }
+                } finally {
+                    if (connection != null) connection.disconnect();
+                }
+            }
+        });
+    }
+
     public class Bridge {
         @JavascriptInterface public void ready() {
             ready = true;
+            ui.post(MainActivity.this::watchActivity);
             loadApps();
             worker.execute(() -> {
                 try {

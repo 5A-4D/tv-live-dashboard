@@ -12,12 +12,14 @@
   };
   var now = instant / 1000;
   window.HAL_CONFIG = Object.freeze(Object.assign({}, window.HAL_CONFIG, {
-    name: 'Riley', timezone: 'UTC', defaultTheme: 'winter',
+    name: 'Riley', timezone: 'UTC', defaultTheme: 'daily',
     daylight: {enabled: true, latitude: 51.4769, longitude: 0},
     ambientAfterSeconds: 86400
   }));
   localStorage.setItem('hal-dim', 'off');
-  localStorage.setItem('hal-theme', 'winter');
+  localStorage.setItem('hal-theme', 'daily');
+  localStorage.setItem('hal-daily-v1', JSON.stringify({day:'2026-01-14', index:21,
+    order:Array.from({length:42},(_,i)=>i)}));
   var items = [
     {text: '1. Review the project roadmap', priority: 1, done: false},
     {text: '2. Plan a weekend movie night', priority: 2, done: false},
@@ -41,8 +43,9 @@
       {id: 'hal-discord', label: 'HAL', online: true, stale: false, state: 'running', uptime_seconds: 187200},
       {id: 'jellyfin', label: 'Jellyfin', online: true, stale: false, state: 'running', uptime_seconds: 446400}
     ],
-    hal: {ready: true, activity: {state: 'idle', active_count: 0, last_success_at: now - 180}},
-    host: {uptime_seconds: 619200, storage: [{label: 'Media', used_percent: 42}]},
+    hal: {ready: true, activity: {state: 'working', active_count: 1, last_success_at: now - 180}},
+    host: {uptime_seconds: 619200, cpu_percent:18, ram_used_gib:12.4, ram_total_gib:32,
+      up_mbps:3.1, down_mbps:24, storage: [{label:'Server system',free_bytes:642*1073741824}]},
     work: {available: true, checked_at: now, timezone: 'UTC', days: days},
     codex: {available: true, checked_at: now, windows: [
       {used_percent: 31, window_minutes: 300, resets_at: now + 7920},
@@ -51,11 +54,15 @@
     weather: {available: true, checked_at: now, observed_at: now - 60, location: 'Lakeview · Demo',
       temperature: 42, feels_like: 39, high: 46, low: 29, code: 2, rain_chance: 15, wind_mph: 8, unit: '°F'},
     news: {checked_at: now, items: [
-      {source: 'DEMO JOURNAL', title: 'A quieter home screen, designed around your day'},
-      {source: 'TECH BRIEF · DEMO', title: 'Small local tools make everyday routines simpler'},
-      {source: 'COMMUNITY NOTES · DEMO', title: 'Neighborhood library announces a winter reading series'},
-      {source: 'WEEKEND EDIT · DEMO', title: 'Make room for a movie night and a little downtime'}
-    ]},
+      {source:'Sky Journal', title:'Observatory opens its image archive',
+       summary:'The public can now browse 15 years of deep-space photography.',scene:0},
+      {source:'City Gazette', title:'Night trains to run every 20 minutes',
+       summary:'The new timetable starts on Friday and covers all three city lines.',scene:9},
+      {source:'Field Notes', title:'Coastal trail reopens after repairs',
+       summary:'Volunteers rebuilt two footbridges along the six-mile route.',scene:14},
+      {source:'Arts Weekly', title:'Museum extends its evening hours',
+       summary:'Admission to the permanent collection will be free on Thursdays.',scene:28}
+    ].map((item,i)=>({...item,id:'example-'+i,checked_at:now,published_at:now-[720,1680,3900,7200][i]}))},
     teams: {configured: true, initialized: true, pending: false, last_received_at: now - 3600},
     alerts: [], outages: {available: true, checked_at: now, items: [], unavailable_sources: []}
   };
@@ -65,16 +72,38 @@
     {package: 'com.tailscale.ipn', label: 'Tailscale'},
     {package: 'demo.settings', label: 'TV settings'}
   ];
+  // Use the bundled scenery for offline story thumbnails.
+  const thumbnails=Promise.all(snapshot.news.items.map(async item=>{
+    const image=new Image();
+    image.src='../web/assets/daily/'+item.scene+'.webp';
+    await image.decode();
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=110;
+    canvas.getContext('2d').drawImage(image,420,0,1080,1080,0,0,110,110);
+    item.image=canvas.toDataURL('image/jpeg',.73);
+  }));
+  let timer, cycle=0;
+  function showActivity(){
+    const routes=[
+      [['HAL','Server','Web'],['HAL','Server','Discord'],['Codex','Laptop','Obsidian'],
+       ['Codex','Desktop','Tools'],['Codex','Desktop','Tests']],
+      [['HAL','Server','Memory'],['Codex','Desktop','Development']],
+      [['HAL','Laptop','Media'],['Codex','Desktop','Monitoring']],
+      []
+    ][cycle++%4];
+    const signals=routes.map(([agent,device,tool])=>({agent,device,tool,at:now+cycle/1000}));
+    window.receiveActivity(JSON.stringify({running:signals.length?['HAL','Codex']:[],signals}));
+  }
   function publish() {
     window.receiveApps(JSON.stringify(apps));
     window.receiveSnapshot(JSON.stringify(snapshot), true);
-    document.querySelector('.brand strong').textContent = 'TV LIVE';
-    document.querySelector('.brand div > span').textContent = 'DEMO · ALL INFORMATION IS FICTIONAL';
-    document.querySelector('.weather-credit').textContent = 'Demo weather · fictional';
+    clearInterval(timer);
+    showActivity();
+    timer=setInterval(showActivity,4000);
   }
   function demoAction(action) { window.TV_DEMO_LAST_ACTION = action; }
   window.HALNative = {
-    ready: publish, refresh: publish,
+    ready: () => thumbnails.then(publish), refresh: publish,
     launch: function (pkg) { demoAction(pkg); },
     settings: function () { demoAction('settings'); },
     accessibility: function () { demoAction('accessibility'); }

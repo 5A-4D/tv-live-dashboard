@@ -3,47 +3,66 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
   <title>TV Live Dashboard</title>
   <link rel="stylesheet" href="../web/style.css">
   <script src="../web/config.js" defer></script>
   <script src="demo.js" defer></script>
   <script src="../web/vendor/suncalc.js" defer></script>
   <script src="../web/snowfall.js" defer></script>
+  <script src="../web/daily.js" defer></script>
   <script src="../web/daylight.js" defer></script>
+  <script src="../web/network.js" defer></script>
   <script src="../web/dashboard.js" defer></script>
+  <link rel="stylesheet" href="demo.css">
 </head>
 <body>
   <div id="wallpaper-layer" aria-hidden="true"></div>
   <canvas id="snowfall-layer" aria-hidden="true"></canvas>
+  <div id="breakingFlash" aria-hidden="true"></div>
   <main id="home" class="home">
-    <header class="header">
-      <div class="brand"><span class="monogram">TV</span><div><strong>TV LIVE</strong><span>YOUR SPACE, AT A GLANCE</span></div></div>
-      <div class="header-actions"><button id="teamsButton" class="teams-button" data-nav><span class="teams-mark" aria-hidden="true">T</span><span id="teamsLabel">Teams · Checking</span><span id="teamsDot" class="service-dot stale"></span></button><span id="linkBadge" class="badge"><i></i><span>Connecting to Home server</span></span><button class="icon-button" id="settingsButton" data-nav aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
-    </header>
-
     <section class="hero">
-      <div class="welcome"><div class="eyebrow" id="date">WELCOME HOME</div><div id="welcomeMessage"><h1 id="greeting">Welcome home, Guest.</h1><p id="daySummary">Your apps. Your day. Your space.</p></div><button id="teamsNotice" class="pending-notice" data-nav hidden><span class="notice-bell" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9Z"/><path d="M10 21h4"/></svg></span><span class="notice-copy"><strong id="teamsNoticeTitle">Teams notification</strong><small id="teamsNoticeSubtitle">New notification received · Select to view</small></span><span class="notice-arrow" aria-hidden="true">→</span></button></div>
-      <button id="weatherButton" class="weather" data-nav aria-label="Local weather details"><span id="weatherLocation" class="weather-location">LAKEVIEW</span><span class="weather-current"><strong id="weatherTemp">—°F</strong><span id="weatherCondition">Checking weather</span></span><span id="weatherForecast" class="weather-forecast">Local forecast in Fahrenheit</span><span class="weather-credit">Weather: Open-Meteo</span></button>
-      <div class="clock"><div><span id="clockTime">--:--</span><span id="clockPeriod"></span></div><span class="clock-zone">UTC</span></div>
+      <div class="demo-note">Fictional demo</div>
+      <div class="clock"><span id="clockTime">--:--</span><span id="clockPeriod"></span></div>
+      <div class="date-clock">
+        <button id="weatherButton" class="weather" data-nav aria-label="Local weather details">
+          <span class="weather-current"><svg viewBox="0 0 32 32" aria-hidden="true"><path id="weatherSymbol"/></svg><strong id="weatherTemp">—°F</strong></span>
+          <span id="weatherCondition"></span>
+        </button>
+        <div id="date"></div>
+      </div>
+    </section>
+    <section class="activity" aria-label="Recent agent activity">
+      <canvas width="1320" height="332" id="network" aria-hidden="true"></canvas>
+      <div class="origin lens"><svg viewBox="0 0 64 64" stroke-width="3.2"><circle cx="32" cy="32" r="24.5"/><circle cx="32" cy="32" r="16" stroke-width="1.8"/><circle cx="32" cy="32" r="7.4" fill="white" stroke="none"/><circle cx="39" cy="24" r="2.1" fill="white" stroke="none"/></svg><span>HAL</span></div>
+<div class="origin cx"><svg viewBox="1.5 1.5 21 21"><path fill="white" stroke="none" fill-rule="evenodd" d="M9.064 3.344a4.578 4.578 0 012.285-.312c1 .115 1.891.54 2.673 1.275.01.01.024.017.037.021a.09.09 0 00.043 0 4.55 4.55 0 013.046.275l.047.022.116.057a4.581 4.581 0 012.188 2.399c.209.51.313 1.041.315 1.595a4.24 4.24 0 01-.134 1.223.123.123 0 00.03.115c.594.607.988 1.33 1.183 2.17.289 1.425-.007 2.71-.887 3.854l-.136.166a4.548 4.548 0 01-2.201 1.388.123.123 0 00-.081.076c-.191.551-.383 1.023-.74 1.494-.9 1.187-2.222 1.846-3.711 1.838-1.187-.006-2.239-.44-3.157-1.302a.107.107 0 00-.105-.024c-.388.125-.78.143-1.204.138a4.441 4.441 0 01-1.945-.466 4.544 4.544 0 01-1.61-1.335c-.152-.202-.303-.392-.414-.617a5.81 5.81 0 01-.37-.961 4.582 4.582 0 01-.014-2.298.124.124 0 00.006-.056.085.085 0 00-.027-.048 4.467 4.467 0 01-1.034-1.651 3.896 3.896 0 01-.251-1.192 5.189 5.189 0 01.141-1.6c.337-1.112.982-1.985 1.933-2.618.212-.141.413-.251.601-.33.215-.089.43-.164.646-.227a.098.098 0 00.065-.066 4.51 4.51 0 01.829-1.615 4.535 4.535 0 011.837-1.388zm3.482 10.565a.637.637 0 000 1.272h3.636a.637.637 0 100-1.272h-3.636zM8.462 9.23a.637.637 0 00-1.106.631l1.272 2.224-1.266 2.136a.636.636 0 101.095.649l1.454-2.455a.636.636 0 00.005-.64L8.462 9.23z"/></svg><span>Codex</span></div>
+      <span class="sr-only" id="activityText"></span>
+    </section>
+    <section class="codex-panel">
+      <div>Codex usage · 7 days <span id="usageFreshness"></span></div>
+      <div id="codexPreview">Checking usage…</div>
     </section>
 
     <section class="apps" aria-label="Favorite apps">
-      <button class="app-tile jellyfin" data-nav data-package="org.jellyfin.androidtv" id="firstApp"><span class="app-mark"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 7 43 39H5Z"/><path d="M24 18 34 35H14Z"/></svg></span><span class="app-copy"><strong>Jellyfin</strong><small>Your library</small></span><span class="tile-arrow">↗</span></button>
-      <button class="app-tile youtube" data-nav data-package="com.google.android.youtube.tv"><span class="app-mark"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="4" y="10" width="40" height="28" rx="9"/><path d="m20 17 12 7-12 7Z"/></svg></span><span class="app-copy"><strong>YouTube</strong><small>Watch something</small></span><span class="tile-arrow">↗</span></button>
-      <button class="app-tile tailscale" data-nav data-package="com.tailscale.ipn"><span class="app-mark"><svg viewBox="0 0 48 48" aria-hidden="true"><g><circle cx="12" cy="12" r="4"/><circle cx="24" cy="12" r="4"/><circle cx="36" cy="12" r="4"/><circle cx="12" cy="24" r="4"/><circle cx="24" cy="24" r="4"/><circle cx="36" cy="24" r="4"/><circle cx="12" cy="36" r="4"/><circle cx="24" cy="36" r="4"/><circle cx="36" cy="36" r="4"/></g></svg></span><span class="app-copy"><strong>Tailscale</strong><small>Your private network</small></span><span class="tile-arrow">↗</span></button>
-      <button class="app-tile all-apps" id="allAppsButton" data-nav><span class="grid-mark">▦</span><span class="app-copy"><strong>All apps</strong><small id="appCount">Browse your TV</small></span></button>
+      <button class="app-tile jellyfin" data-nav data-package="org.jellyfin.androidtv" id="firstApp"><svg viewBox="0 0 48 48"><defs><linearGradient id="jf" x1=".1" x2=".9" y1=".1" y2="1"><stop stop-color="#a446be"/><stop offset="1" stop-color="#008abd"/></linearGradient></defs><path fill="url(#jf)" fill-rule="evenodd" d="M24 3 Q19 3 4 36 Q1 44 24 44 Q47 44 44 36 Q29 3 24 3M24 10 Q27 10 39 36 Q40 39 24 39 Q8 39 9 36 Q21 10 24 10 M24 19 Q22 19 16.5 32 Q16 34 24 34 Q32 34 31.5 32 Q26 19 24 19"/></svg><strong>Jellyfin</strong></button>
+      <button class="app-tile youtube" data-nav data-package="com.google.android.youtube.tv"><svg viewBox="0 0 44 44"><rect fill="#ff3337" y="7" width="44" height="30" rx="9"/><path d="M18 15v14l12-7z"/></svg><strong>YouTube</strong></button>
+      <button class="app-tile tailscale" data-nav data-package="com.tailscale.ipn"><svg viewBox="0 0 48 48" aria-hidden="true"><g><circle cx="12" cy="12" r="4"/><circle cx="24" cy="12" r="4"/><circle cx="36" cy="12" r="4"/><circle cx="12" cy="24" r="4"/><circle cx="24" cy="24" r="4"/><circle cx="36" cy="24" r="4"/><circle cx="12" cy="36" r="4"/><circle cx="24" cy="36" r="4"/><circle cx="36" cy="36" r="4"/></g></svg><strong>Tailscale</strong></button>
+      <button class="app-tile all-apps" id="allAppsButton" data-nav><svg viewBox="0 0 44 44"><rect x="5" y="5" width="15" height="15" rx="4"/><rect x="5" y="24" width="15" height="15" rx="4"/><rect x="24" y="5" width="15" height="15" rx="4"/><rect x="24" y="24" width="15" height="15" rx="4"/></svg><strong>All apps</strong><small id="appCount" hidden></small></button>
     </section>
 
     <section class="panels">
-      <article class="panel reminders-panel"><div class="panel-heading"><div><h2>Reminders <span id="reminderCount" class="count">—</span></h2></div><button class="text-button" id="remindersButton" data-nav>View all <span>→</span></button></div><div id="reminderPreview" class="reminder-preview"><p class="empty-state">Your reminders will appear when Home server connects.</p></div></article>
-      <article class="panel work-panel"><div class="panel-heading"><div><h2>Work today</h2></div><button class="text-button" id="workButton" data-nav>Week <span>→</span></button></div><div id="workPreview"><p class="empty-state">Checking your availability…</p></div></article>
-      <article class="panel news-panel"><div class="panel-heading"><div><h2>Headlines</h2></div><button class="text-button" id="newsButton" data-nav>More <span>→</span></button></div><div id="newsPreview"><p class="empty-state">Fetching your headlines…</p></div></article>
-      <article class="panel services-panel"><div class="panel-heading"><div><h2>Systems</h2></div><button class="text-button" id="servicesButton" data-nav>Details <span>→</span></button></div><div id="servicePreview" class="service-preview"><div class="service"><span class="service-dot unknown"></span><span>HAL</span><strong>Connecting</strong></div><div class="service"><span class="service-dot unknown"></span><span>Jellyfin</span><strong>Connecting</strong></div><div class="host-uptime"><span>Home server uptime</span><strong id="hostUptime">—</strong></div></div></article>
-      <article class="panel codex-panel"><div class="panel-heading"><div><h2>Codex usage</h2></div><span id="usageFreshness" class="tiny-note">Connecting</span></div><div id="codexPreview"><p class="empty-state">Checking your usage…</p></div></article>
+      <article class="panel reminders-panel"><div class="panel-heading"><h2><button class="panel-title" id="remindersButton" data-nav aria-label="All reminders">Reminders <span id="reminderCount" class="count">—</span></button></h2></div><div id="reminderPreview" class="reminder-preview"><p class="empty-state">Your reminders will appear when Server connects.</p></div></article>
+      <article class="panel work-panel"><div class="panel-heading"><h2><button class="panel-title" id="workButton" data-nav aria-label="Work week">Work today</button></h2></div><div id="workPreview"><p class="empty-state">Checking your availability…</p></div></article>
+      <article class="panel services-panel">
+        <div class="panel-heading"><h2><button class="panel-title" id="servicesButton" data-nav aria-label="System details">Systems</button></h2></div>
+        <div class="connection-status"><span id="linkBadge" class="badge"><i></i><span>Connecting</span></span><span id="halStatus" class="badge"><i></i><span>HAL</span></span></div>
+        <span id="freshness" class="sr-only"></span>
+        <div id="servicePreview" class="stats"></div>
+      </article>
     </section>
 
-    <footer class="footer"><button id="alertsButton" class="alerts-button" data-nav aria-label="Dashboard alerts and breaking service news"><span class="alerts-copy"><span class="alert-row"><span id="alertDot" class="service-dot stale"></span><span class="alert-label">ALERTS</span><span id="alertMessage">Checking alerts…</span></span><span class="alert-row breaking-row"><span id="breakingDot" class="service-dot unknown"></span><span id="breakingLabel" class="alert-label">STATUS</span><span id="breakingMessage">Checking service news…</span></span></span><span id="alertCount" class="alert-count"></span></button><span id="freshness" class="freshness">Waiting for data</span></footer>
+    <article class="panel news-panel" id="newsPanel" aria-label="Headlines"><div class="panel-heading"><h2><button class="panel-title" id="newsButton" data-nav aria-label="More headlines">Headlines</button></h2><button class="icon-button" id="settingsButton" data-nav aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z"/><circle cx="12" cy="12" r="3"/></svg></button></div><div id="newsPreview"><p class="empty-state">Fetching your headlines…</p></div></article>
+
   </main>
 
   <section id="overlay" class="overlay" hidden role="dialog" aria-modal="true" aria-labelledby="overlayTitle"><div class="modal"><div class="modal-heading"><div><span class="eyebrow" id="overlayEyebrow">TV LIVE DASHBOARD</span><h2 id="overlayTitle"></h2></div><button class="icon-button" data-nav id="closeOverlay" aria-label="Close">×</button></div><div id="overlayContent" class="modal-content"></div><div class="modal-footer"><span>Use the arrows to navigate · OK to select</span><span>BACK to return</span></div></div></section>
