@@ -162,6 +162,70 @@
     stat('Network',Number.isFinite(host.down_mbps)&&Number.isFinite(host.up_mbps)?
          '↓ '+rate(host.down_mbps)+'  ↑ '+rate(host.up_mbps):null,'Mbps');
   }
+  var portfolioCurrency=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
+  function portfolioMoney(value, signed) {
+    return (signed && value>0 ? '+' : '') + portfolioCurrency.format(value===0 ? 0 : value);
+  }
+  function portfolioStatus(data) {
+    var age=Date.now()/1000-data.checked_at;
+    if(data.stale_marks)return 'Stale prices';
+    if(data.state==='complete')return 'Final value';
+    if(!live)return 'Offline · saved';
+    if(!isFresh() || age < -5 || age>data.max_age)return 'Update delayed';
+    return data.state==='monitoring'?'Monitoring':'Running';
+  }
+  function portfolioData(){
+    var p=snapshot && snapshot.portfolio;
+    return p && p.available && p.start>0 && [p.start,p.equity,p.checked_at,p.realized,p.unrealized,
+      p.trades,p.open,p.max_age].every(Number.isFinite) ? p : null;
+  }
+  function pendingCount(p){
+    return Number.isInteger(p.pending) && p.pending>=0 ? String(p.pending) : '—';
+  }
+  function renderPortfolio(){
+    var target=$('portfolioPreview'),p=portfolioData();
+    target.replaceChildren();
+    if(!p){
+      target.appendChild(text('p',snapshot?'Paper portfolio unavailable':'Waiting for Server…','empty-state'));
+      return;
+    }
+    var net=Math.round((p.equity-p.start)*100)/100, status=portfolioStatus(p);
+    var value=text('strong',portfolioMoney(p.equity),'portfolio-value');
+    if(value.textContent.length>10)value.classList.add('compact');
+    target.appendChild(value);
+    var change=portfolioMoney(net,true)+'  ('+(net>0?'+':'')+(net/p.start*100).toFixed(2)+'%)';
+    target.appendChild(text('p',change,'portfolio-change '+(net>0?'gain':net<0?'loss':'')));
+    var activity=text('div','','portfolio-activity');
+    function count(label,total,kind){
+      var item=text('p',label,kind);
+      item.appendChild(text('strong',total));
+      activity.appendChild(item);
+    }
+    count('Pending',pendingCount(p),'portfolio-pending');
+    count('Executed',p.trades,'portfolio-executed');
+    target.appendChild(activity);
+    target.appendChild(text('p',status,'portfolio-state'+(['Monitoring','Running','Final value'].includes(status)?'':' warning')));
+    target.appendChild(text('p',ago(p.checked_at),'portfolio-age'));
+  }
+  function portfolioDetails(){
+    var content=modal('Paper portfolio','SIMULATION ONLY'),p=portfolioData();
+    if(!p){content.appendChild(text('p','Portfolio data unavailable.','empty-state'));return;}
+    function row(label,value,note){
+      var item=text('div','','detail-row');
+      item.appendChild(text('strong',label));
+      item.appendChild(text('span',value));
+      item.appendChild(text('span',note));
+      content.appendChild(item);
+    }
+    row('Portfolio value',portfolioMoney(p.equity),portfolioStatus(p));
+    row('Starting value',portfolioMoney(p.start),'Simulated USD');
+    row('Net P&L',portfolioMoney(Math.round((p.equity-p.start)*100)/100,true),'Since start');
+    row('Trade activity',pendingCount(p)+' pending',p.trades+' executed');
+    row('Realized P&L',portfolioMoney(p.realized,true),(p.trades-p.open)+' closed');
+    row('Unrealized P&L',portfolioMoney(p.unrealized,true),p.open+' open');
+    content.appendChild(text('p','Last observation · '+ago(p.checked_at)+'. Open positions use the last available price.','detail-note'));
+  }
+
   function headlineItems(){
     var data=snapshot&&snapshot.news,now=Date.now()/1000;
     return (data&&data.items||[]).filter(function(item){
@@ -375,19 +439,22 @@
   }
   var resetDate=new Intl.DateTimeFormat('en-US',{timeZone:config.timezone,weekday:'short',month:'short',day:'numeric'});
   function renderCodex(){
-    var target=$('codexPreview'),codex=snapshot&&snapshot.codex;
+    renderCodexWindow(10080,'codexPreview','usageFreshness',resetDate);
+  }
+  function renderCodexWindow(minutes,targetId,freshnessId,resetFormat){
+    var target=$(targetId),codex=snapshot&&snapshot.codex;
     target.replaceChildren();
-    var week=codex&&codex.available&&Array.isArray(codex.windows)&&codex.windows.find(w=>w.window_minutes===10080);
+    var week=codex&&codex.available&&Array.isArray(codex.windows)&&codex.windows.find(w=>w.window_minutes===minutes);
     if(!week||!Number.isFinite(week.used_percent)||week.used_percent<0||week.used_percent>100){
-      $('usageFreshness').textContent=''; target.textContent='Unavailable';return;
+      $(freshnessId).textContent=''; target.textContent='Unavailable';return;
     }
     var age=Date.now()/1000-codex.checked_at;
     var pending=week.resets_at&&week.resets_at<=Date.now()/1000;
     var stale=!isFresh()||!Number.isFinite(age)||age>900||age < -5||pending;
-    $('usageFreshness').textContent=stale?'Last observed':'Updated '+ago(codex.checked_at);
+    $(freshnessId).textContent=stale?'Last observed':'Updated '+ago(codex.checked_at);
     var remaining=100-week.used_percent;
     target.appendChild(text('span',Math.round(remaining)+'% left'));
-    if(week.resets_at)target.appendChild(text('span',pending?'Reset pending refresh':'Resets '+resetDate.format(week.resets_at*1000),'usage-reset'));
+    if(week.resets_at)target.appendChild(text('span',pending?'Reset pending refresh':'Resets '+resetFormat.format(week.resets_at*1000),'usage-reset'));
     var bar=text('div','','usage-bar'),fill=text('div','','usage-fill');
     fill.style.width=remaining+'%';
     bar.appendChild(fill);target.appendChild(bar);
@@ -426,9 +493,9 @@
     try {snapshot=JSON.parse(value);} catch (error) {return;}
     live=connected; receivedAt=Date.now();
     if(!activityTimer)fallbackActivity();
-    renderReminders();renderServices();renderNews();renderFreshness();renderWork();renderCodex();renderWeather();
+    renderReminders();renderServices();renderNews();renderFreshness();renderWork();renderCodex();renderWeather();renderPortfolio();
   };
-  window.receiveNetworkError=function () {live=false;if(!activityTimer)window.HomeNetwork.receive(null);renderFreshness();renderServices();renderNews();renderWork();renderCodex();renderWeather();};
+  window.receiveNetworkError=function () {live=false;if(!activityTimer)window.HomeNetwork.receive(null);renderFreshness();renderServices();renderNews();renderWork();renderCodex();renderWeather();renderPortfolio();};
 
   var previousVisibility=window.halVisibility;
   window.halVisibility=function(visible){
@@ -454,16 +521,16 @@
     if(overlay.hidden){
       var appsRow=Array.from(document.querySelectorAll('.app-tile'));
       var appIndex=appsRow.indexOf(active);
-      var panels=[$('remindersButton'),$('workButton'),$('servicesButton')];
+      var panels=[$('remindersButton'),$('workButton'),$('servicesButton'),$('portfolioButton')];
       var panelIndex=panels.indexOf(active);
       if(appIndex>=0){
-        if(key==='up')setFocus(panels[[0,1,1,2][appIndex]]);
+        if(key==='up')setFocus(panels[appIndex]);
         if(key==='left'&&appIndex>0)setFocus(appsRow[appIndex-1]);
         if(key==='right')setFocus(appsRow[appIndex+1]||$('newsButton'));
         return;
       }
       if(panelIndex>=0){
-        if(key==='down')setFocus(appsRow[[0,1,3][panelIndex]]);
+        if(key==='down')setFocus(appsRow[panelIndex]);
         if(key==='up')setFocus($('weatherButton'));
         if(key==='right')setFocus(panels[panelIndex+1]||$('newsButton'));
         if(key==='left'&&panelIndex>0)setFocus(panels[panelIndex-1]);
@@ -471,7 +538,7 @@
       }
       var topRow=[$('weatherButton'),$('newsButton'),$('settingsButton')], i=topRow.indexOf(active);
       if(i>=0){
-        if(key==='left')setFocus(i===1?panels[2]:topRow[i-1]);
+        if(key==='left')setFocus(i===1?panels[3]:topRow[i-1]);
         if(key==='right')setFocus(topRow[i+1]);
         if(key==='down')setFocus(i===0?panels[0]:i===1?appsRow[3]:topRow[1]);
         return;
@@ -504,7 +571,7 @@
     $('clockTime').textContent=time.trim();$('clockPeriod').textContent=period;
     $('date').textContent=dateFormat.format(now);
     renderFreshness();
-    renderWork();renderWeather();renderNews();
+    renderWork();renderWeather();renderNews();renderPortfolio();
     if(snapshot && !isFresh()){renderServices();renderCodex();}
     if(snapshot && now.getSeconds()===0){renderWork();renderCodex();}
     if(Date.now()-lastInput>15000&&overlay.hidden&&document.activeElement===$('firstApp'))document.body.classList.remove('interacting');
@@ -515,6 +582,7 @@
   $('settingsButton').onclick=settings;$('allAppsButton').onclick=allApps;$('remindersButton').onclick=reminders;$('servicesButton').onclick=systems;$('closeOverlay').onclick=closeModal;
   $('newsButton').onclick=moreNews;$('workButton').onclick=workWeek;
   $('weatherButton').onclick=weatherDetails;
+  $('portfolioButton').onclick=portfolioDetails;
   Array.prototype.forEach.call(document.querySelectorAll('[data-package]'),function(node){node.onclick=function(){launch(node.getAttribute('data-package'));};});
   document.addEventListener('keydown',function(event){var keys={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down',Enter:'ok',Escape:'back'};if(keys[event.key]){event.preventDefault();window.halKey(keys[event.key]);}});
   document.addEventListener('pointerdown',interaction);

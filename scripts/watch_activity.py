@@ -52,6 +52,17 @@ class Turns:
                 yield from self.files[path][1]
 
 
+def glasses_activity(value, now):
+    """Consume fixed OpenClaw telemetry; never inspect its transcripts."""
+    updated, at = value.get('updated'), value.get('at')
+    if (not isinstance(updated, (int, float)) or not 0 <= now-updated <= 6
+            or not isinstance(at, (int, float)) or not 0 < at <= now):
+        return False, []
+    signals = ([{'agent': 'Codex', 'device': 'Server', 'tool': 'MemoMind', 'at': at}]
+               if now-at <= 40 else [])
+    return value.get('running') is True, signals
+
+
 def status(turns, now, sessions):
     progress = feed.read_json(feed.BOT_DATA / 'live-progress.json')
     beat = feed.read_json(feed.BOT_DATA / 'hal-heartbeat.json')
@@ -69,7 +80,10 @@ def status(turns, now, sessions):
                 running.append('HAL')
                 break
     events = display.signals(progress, sessions, now, ready, started, feed.timestamp, turns.events)
-    if turns.active:
+    glasses_running, glasses_signals = glasses_activity(feed.read_json(
+        Path.home()/'.local/state/glasses-bridge/activity.json'), now)
+    events.extend(glasses_signals)
+    if glasses_running or turns.active:
         running.append('Codex')
     return {'running': running, 'signals': events}
 

@@ -72,7 +72,10 @@ def main():
                                     'feels_like': 59, 'wind_mph': 8, 'high': 63, 'low': 55, 'rain_chance': 84},
                         'news': {'checked_at': now, 'items': items, 'unavailable_sources': []}}
             today=datetime.fromtimestamp(now,ZoneInfo('UTC')).date().isoformat()
-            snapshot.update(host={'uptime_seconds':100000},
+            snapshot.update(host={'uptime_seconds':100000,'cpu_percent':50,'ram_used_gib':12.5,'ram_total_gib':16,
+                'storage':[dict(label='Server system',free_bytes=950*1073741824)],'down_mbps':330,'up_mbps':125},
+                portfolio=dict(available=True,equity=10025.50,start=10000,realized=35,unrealized=-9.50,
+                               checked_at=now,max_age=180,open=1,trades=2,pending=3,state='running'),
                 services=[dict(id=key, online=True, label=key) for key in ('hal-discord','jellyfin')],
                 hal={'ready':True,'activity':{'state':'idle','last_success_at':now-40}},
                 work={'available':True,'checked_at':now,'days':[dict(date=today,working=True,start=now-7200,end=now+19800,busy=[])]},
@@ -81,19 +84,32 @@ def main():
                 browser.call('Emulation.setDeviceMetricsOverride', {'width': width, 'height': height, 'deviceScaleFactor': 1, 'mobile': False})
                 for connected in (True, False):
                     browser.evaluate('window.receiveSnapshot(' + json.dumps(json.dumps(snapshot)) + ',' + str(connected).lower() + ')')
+                    browser.check("document.querySelector('.panels .panel:nth-child(4) #portfolioButton') && document.querySelector('.portfolio-value').textContent==='$10,025.50'")
+                    browser.check("document.querySelector('.portfolio-change.gain').textContent.includes('+$25.50')")
+                    browser.check("document.querySelector('.portfolio-pending strong').textContent==='3' && document.querySelector('.portfolio-executed strong').textContent==='2'")
+                    browser.check("document.querySelector('.portfolio-state').textContent===" + json.dumps("Running" if connected else "Offline · saved"))
+                    browser.check("Array.from(document.querySelectorAll('.stat b,.portfolio-value,.portfolio-change')).every(n=>n.scrollWidth<=n.clientWidth+1)")
                     browser.check("document.querySelectorAll('#newsPreview .headline-summary').length===4 && document.getElementById('overlay').hidden")
                     browser.check("!/[?？]/.test(document.getElementById('newsPreview').textContent) && document.querySelectorAll('#newsPreview .breaking-story').length===1")
                     browser.check("document.querySelectorAll('#newsPreview .story-thumbnail').length===1")
                     browser.check("document.documentElement.scrollHeight<=innerHeight && document.documentElement.scrollWidth<=innerWidth")
+                    browser.check("Array.from(document.querySelectorAll('#reminderPreview .priority')).every(p=>p.textContent==='2' && getComputedStyle(p).color!=='rgba(0, 0, 0, 0)' && p.getBoundingClientRect().width>=12 && p.getBoundingClientRect().width+1>=p.scrollWidth)")
                     browser.check("document.querySelectorAll('#reminderPreview .reminder-row').length===6 && !document.getElementById('reminderPreview').textContent.includes('Archived reminder')")
                     browser.check("(()=>{const preview=document.getElementById('reminderPreview'),p=preview.getBoundingClientRect(),rows=Array.from(preview.children);return rows.every(row=>{const r=row.getBoundingClientRect();return r.top>=p.top-1&&r.bottom<=p.bottom+1&&Array.from(row.children).every(c=>{const b=c.getBoundingClientRect();return b.top>=r.top-1&&b.bottom<=r.bottom+1})})&&Math.abs(rows[rows.length-1].getBoundingClientRect().bottom-p.bottom)<2})()")
                     browser.check("document.querySelectorAll('.weather-current').length===1 && document.getElementById('weatherTemp').textContent==='61°F' && !document.getElementById('weatherForecast')")
                     browser.check("(()=>{const box=s=>document.querySelector(s).getBoundingClientRect(), date=box('#date'),clock=box('.clock'),weather=box('.weather');return Math.abs(date.left-weather.left)<2&&date.top>=weather.bottom&&clock.right<weather.left&&clock.left<=innerWidth*.032})()")
-                    browser.check("!document.querySelector('#greeting,.text-button') && document.querySelectorAll('.panel-title[data-nav]').length===4")
+                    browser.check("!document.querySelector('#greeting,.text-button') && document.querySelectorAll('.panel-title[data-nav]').length===5")
                     browser.check("document.querySelector('.services-panel #linkBadge') && document.querySelector('.services-panel #freshness') && document.querySelector('.codex-panel #usageFreshness')!==null")
                     browser.check("Array.from(document.querySelectorAll('.panels .panel')).every(p=>p.scrollHeight<=p.clientHeight+1 && p.scrollWidth<=p.clientWidth+1 && p.clientHeight<innerHeight*.26)")
-                    browser.check("document.querySelectorAll('.usage-bar').length===1 && document.querySelector('.usage-fill').style.width==='36%' && document.querySelector('#codexPreview').textContent.includes('36% left') && document.querySelector('.work-timeline')!==null")
-                    browser.check("(()=>{const box=s=>document.querySelector(s).getBoundingClientRect(); return box('.apps').top>box('.panels').bottom && box('.panels').top>box('.usage-bar').bottom && box('.usage-bar').top>box('#network').bottom && box('.usage-bar').right===box('.panels').right && box('.usage-bar').right<box('#newsPanel').left && getComputedStyle(document.querySelector('.codex-panel')).backgroundColor==='rgba(0, 0, 0, 0)'})()")
+                    browser.check("document.querySelectorAll('.usage-bar').length===1 && document.querySelector('.usage-fill').style.width==='36%' && document.querySelector('#codexPreview').textContent.includes('36% left') && document.querySelector('#codexFivePreview')===null && document.querySelector('.work-timeline')!==null")
+                    browser.check("""(()=>{
+                        const box=s=>document.querySelector(s).getBoundingClientRect();
+                        const panels=box('.panels'), apps=box('.apps'), quota=box('.codex-panel'), bar=box('.usage-bar');
+                        return panels.top>box('#network').bottom && apps.top>panels.bottom &&
+                            quota.top>apps.bottom && bar.top>quota.top && bar.bottom<=innerHeight*.97 &&
+                            bar.left===apps.left && bar.right===panels.right && bar.right<box('#newsPanel').left &&
+                            getComputedStyle(document.querySelector('.codex-panel')).backgroundColor==='rgba(0, 0, 0, 0)';
+                    })()""")
                     browser.check("(()=>{const home=document.getElementById('home'),news=document.getElementById('newsPanel').getBoundingClientRect(),style=getComputedStyle(home),panels=document.querySelector('.panels').getBoundingClientRect();return document.getElementById('newsPanel').parentElement===home&&Math.abs(news.top-parseFloat(style.paddingTop))<2&&Math.abs(news.bottom-(innerHeight-parseFloat(style.paddingBottom)))<2&&news.left>=panels.right+8})()")
                     browser.check("Array.from(document.querySelectorAll('.header,.hero,.apps,.panels')).every(node=>{const a=node.getBoundingClientRect(),b=document.getElementById('newsPanel').getBoundingClientRect();return a.right<=b.left&&a.top>=0&&a.bottom<=innerHeight})")
                     browser.check("Array.from(document.querySelectorAll('.headline')).every(row=>{const r=row.getBoundingClientRect();return Array.from(row.children).every(c=>{const b=c.getBoundingClientRect();return b.top>=r.top-1&&b.bottom<=r.bottom+1})})")
@@ -108,7 +124,7 @@ def main():
                 browser.evaluate("document.getElementById('weatherButton').click()")
                 browser.check("document.getElementById('overlayContent').textContent.includes('Precipitation chance 84%') && document.getElementById('overlayContent').textContent.includes('Open-Meteo')")
                 browser.evaluate("window.halKey('back')")
-                for keys, expected in ((['up','right'],'workButton'),(['up','right','right'],'servicesButton'),(['up','up'],'weatherButton'),(['up','up','right','right'],'settingsButton')):
+                for keys, expected in ((['up','right'],'workButton'),(['up','right','right'],'servicesButton'),(['up','right','right','right'],'portfolioButton'),(['up','up'],'weatherButton'),(['up','up','right','right'],'settingsButton')):
                     browser.evaluate("document.getElementById('firstApp').focus()")
                     for key in keys:
                         browser.evaluate("halKey("+json.dumps(key)+")")
@@ -117,15 +133,32 @@ def main():
                     browser.check("!document.getElementById('overlay').hidden")
                     browser.evaluate("halKey('back')")
                     browser.check("document.activeElement.id==="+json.dumps(expected))
+                browser.evaluate("document.getElementById('newsButton').focus();halKey('left');halKey('down')")
+                browser.check("document.activeElement===document.querySelectorAll('.app-tile')[3]")
+                browser.evaluate("halKey('up');halKey('ok')")
+                browser.check("document.getElementById('overlayTitle').textContent==='Paper portfolio' && document.getElementById('overlayContent').textContent.includes('-$9.50')")
+                browser.check("['3 pending','2 executed'].every(t=>document.getElementById('overlayContent').textContent.includes(t))")
+                browser.evaluate("halKey('back');halKey('right')")
+                browser.check("document.activeElement.id==='newsButton'")
                 browser.evaluate("document.getElementById('settingsButton').focus();window.halKey('left')")
                 browser.check("document.activeElement.id==='newsButton'")
                 browser.evaluate("window.halKey('ok')")
                 browser.check("document.getElementById('overlayTitle').textContent==='Headlines'")
                 browser.evaluate("window.halKey('back')")
+            for pending, expected in ((0, '0'), (None, '—')):
+                saved = dict(snapshot['portfolio'], trades=0, open=0, pending=pending)
+                if pending is None:
+                    del saved['pending']
+                browser.evaluate('window.receiveSnapshot(' + json.dumps(json.dumps(dict(snapshot,portfolio=saved))) + ',false)')
+                browser.check("document.querySelector('.portfolio-executed strong').textContent==='0'")
+                browser.check("document.querySelector('.portfolio-pending strong').textContent===" + json.dumps(expected))
             browser.evaluate("""window.agentBatch=['Server','Laptop','Desktop'].map((device,i)=>({
                 device,agent:i?'Codex':'HAL',tool:['Web','Tools','Tests'][i],at:Date.now()/1000}));
                 HomeNetwork.receive(agentBatch.concat([{...agentBatch[0],tool:'Discord',at:Date.now()/1000-55}]))""")
             browser.check("document.getElementById('activityText').textContent==='Server HAL · Web, Laptop Codex · Tools, Desktop Codex · Tests'")
+            browser.evaluate("""window.flowColors=()=>Array.from(document.querySelectorAll('.signal-flow i'),
+                dot=>getComputedStyle(dot).backgroundColor)""")
+            browser.check("flowColors().includes('rgb(255, 92, 81)') && flowColors().includes('rgb(217, 161, 255)') && flowColors().includes('rgb(101, 232, 248)')")
             browser.evaluate('HomeNetwork.receive(null);HomeNetwork.receive(agentBatch)')
             browser.check("!document.getElementById('activityText').textContent")
             browser.check('uiErrors.length===0')
@@ -137,7 +170,9 @@ def main():
               window.litText=()=>document.getElementById('activityText').textContent;
               sendLive(['HAL'])""")
             browser.check("isLit('.lens')&&!isLit('.cx')&&litText().includes('HAL · Intelligence')")
+            browser.check("flowColors().every(c=>c==='rgb(255, 92, 81)')")
             browser.evaluate("sendLive(['HAL','Codex'],[{agent:'Codex',device:'Server',tool:'Tests',at:Date.now()/1000}])")
+            browser.check("flowColors().includes('rgb(255, 92, 81)') && flowColors().includes('rgb(105, 188, 255)')")
             browser.check("""(()=>{
               const groups=Array.from(document.querySelectorAll('.signal-flow'));
               if(groups.length!==2||groups.some(g=>g.children.length<2))return false;
@@ -164,7 +199,13 @@ def main():
             time.sleep(.8)
             browser.check("!isLit('.lens')&&isLit('.cx')&&litText().includes('HAL · Intelligence')&&parseFloat(getComputedStyle(document.querySelector('.lens'),'::before').opacity)>0")
             browser.check("Array.from(document.querySelectorAll('.signal-flow')).some(g=>Number(g.style.opacity)>0&&Number(g.style.opacity)<1)")
-            time.sleep(2.5)
+            time.sleep(2.2)
+            browser.check("""(()=>{
+              const [fading,active]=flowDots.map(dot=>Number(dot.parentElement.style.opacity)).sort((a,b)=>a-b);
+              return fading > .4 && fading < .6 && active===1;
+            })()""")
+            browser.check("getComputedStyle(document.querySelector('.lens'),'::before').transitionDuration==='6s'")
+            time.sleep(3.3)
             browser.check("document.querySelectorAll('.signal-flow').length===1")
             browser.call('Emulation.setEmulatedMedia',{'features':[{'name':'prefers-reduced-motion','value':'reduce'}]})
             time.sleep(.2)
@@ -174,7 +215,7 @@ def main():
             browser.check("!!document.querySelector('.signal-flow')")
             browser.check("!litText().includes('HAL')&&litText().includes('Codex · Tests')")
             browser.evaluate("sendLive([])")
-            time.sleep(3.3)
+            time.sleep(6.3)
             browser.check("!isLit('.cx')&&!litText()&&!document.querySelector('.signal-flow')&&uiErrors.length===0")
             print('PASS: independent agent glows, sustained outward flow, reduced motion, fade and cleanup')
             # Drive the real rotation callback. Pause halfway to measure actual DOM motion.

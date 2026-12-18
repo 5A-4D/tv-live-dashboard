@@ -103,6 +103,54 @@ class NewsTests(unittest.TestCase):
         self.assertTrue(items[0]['breaking'])
         self.assertEqual(items[0]['breaking_until'], now+21600)
 
+    def test_confirmed_vetoes_and_override_votes_without_publisher_tags(self):
+        for title in ('Trump vetoes Epstein transparency bill, as lawmakers look to override',
+                      'President vetoes spending measure', 'White House announces veto of defence bill',
+                      'US president has vetoed the trade legislation'):
+            self.assertEqual(api.news_breaking_reason(title, []), 'Presidential veto', title)
+        for title in ('Congress overrides presidential veto', 'Senate votes to override the president’s veto',
+                      'House overrode Trump’s veto of the budget bill'):
+            self.assertEqual(api.news_breaking_reason(title, []), 'Congressional veto override', title)
+        for title in ('If Trump vetoes the bill, lawmakers may respond', 'President threatens to veto bill',
+                      'Congress to vote on overriding Trump after he vetoes new Epstein bill',
+                      'Senate plans to override veto', 'What to know about the veto',
+                      'State House overrides governor’s veto', 'Foreign president vetoes spending bill',
+                      'Opinion: Trump vetoes bad bill', 'Trump vetoed tax bill years ago'):
+            self.assertIsNone(api.news_breaking_reason(title, []), title)
+
+    def test_independent_feeds_one_pin_per_veto_and_normal_expiry(self):
+        feeds = dict(api.NEWS_FEEDS)
+        cases = {
+            'CBS News US': 'Trump vetoes Epstein files bill minutes before deadline',
+            'NBC Politics': 'Trump vetoes Epstein bill, setting up showdown',
+            'New York Times US': 'Trump announces veto of Epstein files bill',
+            'Guardian US': 'Trump vetoes bill requiring release of more Epstein files minutes before deadline',
+            'NPR Politics': 'Trump vetoes national housing bill',
+            'NPR National': 'President vetoes national parks bill',
+        }
+        sources = [(label, feeds[label]) for label in cases]
+        self.assertEqual(len(set(url for _, url in sources)), len(cases))
+        def fetch(source):
+            label, _ = source
+            minute = list(cases).index(label)
+            body = (f'<rss><channel><item><title>{cases[label]}</title>'
+                    f'<pubDate>Fri, 27 Nov 2026 00:0{minute}:00 GMT</pubDate></item>'
+                    f'<item><title>Routine report from {label}</title></item></channel></rss>').encode()
+            self.assertFalse(api.select_news(label, body, 1795737600 + 60*minute + 43200)[0]['breaking'])
+            return api.select_news(label, body, 1795738200)
+        state = {}
+        with patch.object(api, 'NEWS_FEEDS', sources), patch.object(api, 'NEWS', state), \
+                patch.object(api, 'fetch_news', side_effect=fetch), patch.object(api.time, 'time', return_value=1795738200):
+            cache = api.refresh_news({})
+        self.assertEqual(len(state['items']), 2*len(cases))
+        self.assertEqual([i['source'] for i in state['items'] if i['breaking']],
+                         ['NPR National', 'NPR Politics', 'Guardian US'])
+        self.assertTrue(cache['CBS News US'][0]['breaking'])
+        positions = [i for i, item in enumerate(state['items']) if 'Epstein' in item['title']]
+        self.assertEqual(len(positions), 4)
+        self.assertTrue(all(b - a > 1 for a, b in zip(positions, positions[1:])))
+        self.assertTrue(all(i['breaking_until'] is None for i in state['items'] if not i['breaking']))
+
     def test_international_news_requires_major_event_but_stays_ordinary(self):
         for title in ('Country declares war', 'Nuclear accident forces evacuation', 'Explosion kills 150 people',
                       'Prime minister resigns after scandal', 'WHO declares global health emergency'):

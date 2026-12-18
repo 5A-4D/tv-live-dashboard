@@ -1,35 +1,36 @@
 # TV Live Dashboard
 
-An Android TV launcher with an activity map for HAL and Codex. Each agent lights
-up as it works. A quick pulse marks a tool call, followed by a steady stream of
-dots towards the active icon. The display fades back to the scenery when work
-finishes.
+An Android TV launcher that shows reminders, work availability, system health
+and a paper trading portfolio alongside live headlines. The activity map lights
+up as HAL and Codex work, tracing each tool call to its icon.
 
-**Version 0.2.2 · Android build 8** brings the activity map, a seven-day Codex
-allowance bar, live system readings and a bottom app dock to the home screen.
+**Version 0.2.10 · Android build 16** adds a fourth panel for the portfolio
+and numbered reminder priorities. The weekly Codex usage bar sits below the dock.
 
 ## Demo
 
-![Simulated HAL and Codex activity with nine neurons lit and colour-coded pulses in flight](docs/images/demo-dashboard.png)
+![TV dashboard with HAL and Codex activity above four panels, an app dock and a column of headlines](docs/images/demo-dashboard.png)
 
-[View the full-size demo](docs/images/demo-dashboard.png). All activity,
-headlines, readings and personal information in the demo are fictional.
-Run it locally to see the animation and try the remote controls.
+[View the full-size screenshot](docs/images/demo-dashboard.png). The demo uses
+the dashboard's own renderer with fictional data. Run it locally to see the
+animation and try the remote controls.
 
 ```sh
 python3 demo/serve.py
 ```
 
 Open `http://127.0.0.1:8080/demo/`. Arrow keys, Enter and Escape work as a remote.
-App buttons simulate a native action; they do not launch local programs. The
-loopback server serves only demo/web assets and rejects private state, build
-outputs, repository internals, scripts and directory listings.
+App buttons simulate launches inside the demo. The local server only serves
+assets from the demo and web directories.
 
 ## Features
 
 - **Activity map** — 16 destinations, two independent agent indicators and
   device colours. The map tracks tool events and task state. Reduced motion
   keeps the lights and skips animation.
+- **Paper portfolio** — simulated value, return, pending signals and executed
+  trades. Select Portfolio to see realised and unrealised gains or losses.
+  The dashboard has read-only access and cannot place orders.
 - **Weekly allowance** — percentage remaining, reset date and data age.
 - **Headlines** — four visible stories with sources, summaries and thumbnails.
   Breaking news rotates separately from the main list.
@@ -45,6 +46,7 @@ outputs, repository internals, scripts and directory listings.
 ```mermaid
 flowchart LR
     Host[Selected host collectors] --> Feed[Filtered JSON feed]
+    Simulation[Optional paper trading database] -->|Read-only summary| Host
     Feed --> API[Authenticated read-only Python API]
     Events[Local activity watcher] --> Feed
     API -->|Dashboard snapshot and activity updates| Native[Native Android launcher]

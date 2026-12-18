@@ -142,9 +142,11 @@ def collect(now=None, display=None):
 
 if __name__ == '__main__':
     import display_activity
+    import portfolio
     readings = display_activity.measurements()
     snapshot = collect(display=display_activity)
     snapshot['host'].update(readings)
+    snapshot["portfolio"] = portfolio.summary(time.time())
     destination = ROOT / 'state/feed/snapshot.json'
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_suffix('.tmp')

@@ -31,6 +31,17 @@ class NewsImagesTests(unittest.TestCase):
             ]]></description></item>''')
         self.assertEqual(api.rss_image_url(item), 'https://npr.brightspotcdn.com/dims3/default/resize/240x160/quality/65/photo.jpg')
 
+    def test_new_publisher_images_are_bounded_to_known_hosts(self):
+        for host in ('media-cldnry.s-nbcnews.com', 'static01.nyt.com', 'assets2.cbsnewsstatic.com', 'i.guim.co.uk'):
+            self.assertTrue(api.trusted_image_url(f'https://{host}/image.jpg'))
+            self.assertFalse(api.trusted_image_url(f'https://{host}.example.com/image.jpg'))
+        cbs = ET.fromstring('<item><image>https://assets2.cbsnewsstatic.com/photo.jpg</image></item>')
+        self.assertEqual(api.rss_image_url(cbs), 'https://assets2.cbsnewsstatic.com/photo.jpg')
+        guardian = ET.fromstring('''<item xmlns:media="http://search.yahoo.com/mrss/">
+            <media:content width="140" url="https://i.guim.co.uk/small.jpg"/>
+            <media:content width="460" url="https://i.guim.co.uk/photo.jpg"/></item>''')
+        self.assertEqual(api.rss_image_url(guardian), 'https://i.guim.co.uk/photo.jpg')
+
     def test_reject_untrusted_urls_and_redirects(self):
         for url in ('http://ichef.bbci.co.uk/pic.jpg', 'https://127.0.0.1/pic.jpg',
                     'https://ichef.bbci.co.uk.evil.example/pic.jpg', 'https://user:pass@ichef.bbci.co.uk/pic.jpg',

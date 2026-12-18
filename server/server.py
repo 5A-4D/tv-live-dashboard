@@ -32,6 +32,10 @@ NEWS_FEEDS = (
     ('NPR National', 'https://feeds.npr.org/1003/rss.xml'),
     ('NPR Politics', 'https://feeds.npr.org/1014/rss.xml'),
     ('BBC US & Canada', 'https://feeds.bbci.co.uk/news/world/us_and_canada/rss.xml'),
+    ('CBS News US', 'https://www.cbsnews.com/latest/rss/us'),
+    ('NBC Politics', 'https://feeds.nbcnews.com/nbcnews/public/politics'),
+    ('New York Times US', 'https://rss.nytimes.com/services/xml/rss/nyt/US.xml'),
+    ('Guardian US', 'https://www.theguardian.com/us-news/rss'),
     ('NPR Business', 'https://feeds.npr.org/1006/rss.xml'),
     ('NPR Science', 'https://feeds.npr.org/1007/rss.xml'),
     ('NPR Health', 'https://feeds.npr.org/1128/rss.xml'),
@@ -56,6 +60,8 @@ LOCK = threading.Lock()
 IMAGE_LOCK = threading.Lock()
 IMAGE_CACHE = {}
 IMAGE_HOSTS = frozenset(('npr.brightspotcdn.com', 'media.npr.org', 'ichef.bbci.co.uk',
+                         'assets2.cbsnewsstatic.com', 'media-cldnry.s-nbcnews.com',
+                         'static01.nyt.com', 'i.guim.co.uk',
                          'cdn.arstechnica.net', 'earthquake.usgs.gov'))
 
 
@@ -105,6 +111,10 @@ def rss_image_url(item):
     candidates = [node.get('url') for node in item.iter(media + 'thumbnail')]
     candidates += [node.get('url') for node in item.iter(media + 'content')
                    if node.get('medium') == 'image' or (node.get('type') or '').startswith('image/')]
+    # CBS uses an item-level image. Guardian photos carry a width but no MIME type.
+    candidates.append(item.findtext('image'))
+    candidates += [node.get('url') for node in item.iter(media + 'content')
+                   if (node.get('url') or '').startswith('https://i.guim.co.uk/') and node.get('width') == '460']
     candidates += [node.get('url') for node in item.findall('enclosure') if (node.get('type') or '').startswith('image/')]
     parser = FeedImages()
     parser.feed(item.findtext('{http://purl.org/rss/1.0/modules/content/}encoded') or item.findtext('description') or '')
@@ -426,6 +436,31 @@ def major_earthquake_news(title):
         r'|\b(?:kills?|killed)\b.{0,20}\b(?:hundreds|thousands)\b', title))
 
 
+def federal_veto_event(title):
+    """Recognise completed actions. A proposed override is distinct from a vote result."""
+    title = title.casefold()
+    if 'veto' not in title or re.search(r'\b(if|unless|whether|might|could|would|may|what to know)\b', title):
+        return None
+    if (re.search(r'\b(?:congress|house|senate) (?:overrides|overrode|has overridden|votes to override)\b'
+                  r'.{0,65}\bveto\b', title)
+            and not re.search(r'\b(?:governor|state house|state senate)\b', title)):
+        return 'Congressional veto override'
+    if (re.search(r'(?:^(?:the )?president|\bu\.?s\.? president|\btrump|\bwhite house) '
+                  r'(?:vetoes|(?:has )?vetoed|announces veto of)\b', title)
+            and re.search(r'\b(?:bill|legislation|measure|resolution|act)\b', title)):
+        return 'Presidential veto'
+    return None
+
+
+def veto_topic(title):
+    """Use the bill's subject for grouping, ignoring timing and follow-up clauses."""
+    subject = re.split(r'\bveto(?:es|ed)?\b', title.casefold(), maxsplit=1)[-1]
+    subject = re.split(r'[.,;:]|\b(?:minutes|hours|before|after|as|despite|amid)\b', subject, maxsplit=1)[0]
+    generic = {'bill', 'legislation', 'measure', 'resolution', 'the', 'new', 'act', 'more',
+               'requiring', 'release', 'files', 'transparency', 'requires', 'for', 'and'}
+    return tuple(word for word in re.findall(r'[a-z0-9]{3,}', subject) if word not in generic)
+
+
 def news_breaking_reason(title, categories):
     """Publisher alerts or significant current events, across news categories."""
     title = title.casefold()
@@ -441,6 +476,9 @@ def news_breaking_reason(title, categories):
         return 'Publisher breaking-news alert'
     if major_world_news(title):
         return 'Major developing world event'
+    veto = federal_veto_event(title)
+    if veto:
+        return veto
     rules = (
         (r'\b(hurricane|typhoon|tornado|wildfire|floods?|flooding)\b', r'\b(landfall|emergency|evacuat\w*|kills?|killed|deaths?|dead)\b', 'Major natural disaster'),
         (r'\b(shooting|explosion|bombing|plane crash|train crash|bridge collapse|terror(?:ist)? attack)\b', r'\b(kills?|killed|deaths?|dead|emergency|injured)\b', 'Major public-safety incident'),
@@ -585,6 +623,8 @@ def refresh_news(previous):
                                     -item.get('breaking_priority', 2) if item.get('breaking') else 0,
                                     -(item.get('published_at') or 0) if item.get('breaking') else 0))
     quake_count = 0
+    pinned_vetoes = set()
+    followups = []
     for item in candidates:
         if not informative_news_title(item.get('title')):
             continue
@@ -597,7 +637,21 @@ def refresh_news(previous):
                 continue
             quake_count += 1
         seen.update((key, identity))
+        # Keep the freshest report pinned and other publishers in normal rotation.
+        # Copy before demoting so a failed feed can still supply its cached alert.
+        if item.get('breaking') and federal_veto_event(key) == 'Presidential veto':
+            topic = veto_topic(key)
+            if topic in pinned_vetoes:
+                followups.append(dict(item, breaking=False, breaking_reason=None, breaking_until=None))
+                continue
+            if topic:
+                pinned_vetoes.add(topic)
         items.append(item)
+    # Spread alternate coverage through the ordinary rows, after all alerts.
+    first_normal = sum(bool(item.get('breaking')) for item in items)
+    spacing = (len(items) - first_normal) // (len(followups) + 1)
+    for index, item in enumerate(followups, 1):
+        items.insert(first_normal + index * (spacing + 1) - 1, item)
     with LOCK:
         NEWS.update(checked_at=now, items=items[:200], unavailable_sources=failed)
     # Publish text promptly, then enrich the same selected stories with bounded cached thumbnails.

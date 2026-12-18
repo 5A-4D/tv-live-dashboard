@@ -1,24 +1,24 @@
 # Fictional dashboard demonstration
 
-The README screenshot is an actual Chromium render of the dashboard, using the
-same stylesheet, widgets, animation and renderer as the Android app.
+The [README screenshot](images/demo-dashboard.png) shows the Android app’s
+dashboard rendered in Chromium at 1920 × 1080. The same styles, widgets and
+animations run on the TV.
 
-`demo/demo.js` provides a native-bridge substitute and invented fixtures, fixing
-the clock at January 14, 2026, 14:42 UTC. The dashboard cycles through simulated HAL and Codex activity, then
-returns to idle. The demo fixes the backdrop to scene 21 and reuses bundled
-images for the article thumbnails. Every reminder, interval, headline, usage value, phone/service status and
-weather value is fictional. No credentials are needed or real collectors started.
+The demo substitutes a simulated Android bridge and fictional data for all
+live inputs. It fixes the clock at 14:42 UTC on 14 January 2026, selects scene
+21 and uses bundled images for the article thumbnails. HAL and Codex cycle
+through simulated activity and return to idle. App launches stay in memory.
 
-Install `requirements-demo.txt` and a Chromium browser, then run:
+## Reproduce the screenshot
+
+After installing the [browser test dependencies](../README.md#validate),
+run the capture script from the repository root.
 
 ```sh
 python demo/capture.py
 ```
 
-The output is `docs/images/demo-dashboard.png` at 1920×1080. The script starts a
-restricted loopback asset server and fresh browser context, blocks non-local
-page requests, verifies widgets/navigation/offline behavior, takes a screenshot,
-and closes the browser/server. App launches are simulated and recorded in memory.
-
-Android bundles `web/`, not `demo/`. Screenshot fixtures cannot become a real
-calendar or production feed through the APK build process.
+The script starts a local server, opens a fresh browser session and blocks
+external requests. It checks portfolio totals, remote navigation and offline
+recovery before saving `docs/images/demo-dashboard.png`. It then closes the
+browser and server. The APK bundles only the web interface from `web/`.

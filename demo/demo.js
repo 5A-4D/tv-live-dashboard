@@ -63,6 +63,9 @@
       {source:'Arts Weekly', title:'Museum extends its evening hours',
        summary:'Admission to the permanent collection will be free on Thursdays.',scene:28}
     ].map((item,i)=>({...item,id:'example-'+i,checked_at:now,published_at:now-[720,1680,3900,7200][i]}))},
+    portfolio: {available: true, checked_at: now - 30, equity: 10342.75, start: 10000,
+      realized: 260.50, unrealized: 82.25, trades: 12, pending: 3, open: 2,
+      state: "running", stale_marks: false, max_age: 180},
     teams: {configured: true, initialized: true, pending: false, last_received_at: now - 3600},
     alerts: [], outages: {available: true, checked_at: now, items: [], unavailable_sources: []}
   };

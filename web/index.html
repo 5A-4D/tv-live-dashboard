@@ -36,8 +36,10 @@
       <span class="sr-only" id="activityText"></span>
     </section>
     <section class="codex-panel">
-      <div>Codex usage · 7 days <span id="usageFreshness"></span></div>
-      <div id="codexPreview">Checking usage…</div>
+      <div class="usage-row">
+        <div>Codex usage · 7 days <span id="usageFreshness"></span></div>
+        <div id="codexPreview">Checking usage…</div>
+      </div>
     </section>
 
     <section class="apps" aria-label="Favorite apps">
@@ -55,6 +57,10 @@
         <div class="connection-status"><span id="linkBadge" class="badge"><i></i><span>Connecting</span></span><span id="halStatus" class="badge"><i></i><span>HAL</span></span></div>
         <span id="freshness" class="sr-only"></span>
         <div id="servicePreview" class="stats"></div>
+      </article>
+      <article class="panel portfolio-panel">
+        <div class="panel-heading"><h2><button class="panel-title" id="portfolioButton" data-nav aria-label="Paper portfolio details">Portfolio</button></h2><span class="portfolio-mode">Paper trading</span></div>
+        <div id="portfolioPreview"><p class="empty-state">Waiting for Server…</p></div>
       </article>
     </section>
 

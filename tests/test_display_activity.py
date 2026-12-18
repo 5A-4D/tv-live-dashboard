@@ -11,6 +11,32 @@ from scripts.collect_feed import timestamp
 
 
 class ActivityTests(unittest.TestCase):
+    def test_web_extensions_keep_their_agent_and_only_publish_the_category(self):
+        now = 1797350400
+        def at(age):
+            return datetime.fromtimestamp(now-age, timezone.utc).isoformat()
+        def event(age, kind='web.search', item_type='Extension'):
+            return json.dumps({'type':'event_msg', 'timestamp':at(age), 'payload':{
+                'type':'item_completed', 'item':{'type':item_type, 'kind':kind,
+                'query':'private', 'results':['private']}}}) + '\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            directory = root/'2026/12/15'
+            directory.mkdir(parents=True)
+            for session, records in [
+                    ('standalone', event(4)+event(1,'other')+event(0,item_type='AgentMessage')),
+                    ('discord', event(12)+event(3)+event(1))]:
+                path = directory/f'rollout-date-{session}.jsonl'
+                path.write_text(records)
+                os.utime(path, (now, now))
+            request = {'session_id':'discord', 'started_at':at(6), 'completed_at':at(2), 'events':[]}
+            def signals():
+                return display.signals({'last_completed':request}, root, now, True, now-60, timestamp)
+            codex = dict(agent='Codex', device='Server', tool='Web', at=now-4)
+            self.assertEqual(signals(), [codex, dict(agent='HAL', device='Server', tool='Web', at=now-3)])
+            request['started_at'] = at(2)
+            self.assertEqual(signals(), [codex])
+
     def test_progress_is_filtered_and_distinct_from_codex(self):
         now = 1797350400
         def at(age):

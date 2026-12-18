@@ -4,7 +4,8 @@
 const network=document.getElementById('network')
 const ctx=network.getContext('2d')
 ctx.lineCap='round'
-const colors=new Map([['Server','#ffb172'],['Laptop','#d9a1ff'],['Desktop','#65e8f8']])
+const remoteColors=new Map([['Laptop','#d9a1ff'],['Desktop','#65e8f8']])
+const devices=['Server',...remoteColors.keys()]
 const duration=260
 const symbols={
  Monitoring:'M1.5 12H6l3-9 5.5 18 3-9h5',
@@ -75,7 +76,9 @@ const tools=new Map(linksByTool.map(([name],i)=>[name,i]))
 const seen=new Map(), lights=new Map(), pulses=[]
 const reduced=window.matchMedia('(prefers-reduced-motion: reduce)')
 const agents=['HAL','Codex'], origins=[document.querySelector('.lens'),document.querySelector('.cx')]
-const held=[null,null], brief=[0,0], fadeMs=3000
+const agentColors=origins.map(node=>getComputedStyle(node).getPropertyValue('--halo').trim())
+const held=[null,null], brief=[0,0], fadeMs=6000
+origins.forEach(node=>node.style.setProperty('--signal-fade',fadeMs+'ms'))
 let visible=true, frame=0, expiry=0, opacity=1
 function branch(i,agent,color,active){
   const {pts,strands}=routes[agent][i],x=linksByTool[i][1]
@@ -113,7 +116,7 @@ function startFlow({agent,i,color,device}){
  }
  const count=Math.max(2,Math.round(length/135))
  const period=Math.max(2400,length/85*1000)
- const phase=(i*.31+agent*.21+Array.from(colors.keys()).indexOf(device)/3)%1
+ const phase=(i*.31+agent*.21+devices.indexOf(device)/3)%1
  for(let n=0;n<count;n++){
    const particle=document.createElement('i')
    group.appendChild(particle)
@@ -198,12 +201,14 @@ function receive(events,running=[],maxAge=40){
  for(const [key,t] of seen)if(now-t>45)seen.delete(key)
  const batch=new Map()
  for(const e of events.slice(-48)){
-   if(!e||!tools.has(e.tool)||!colors.has(e.device)||!agents.includes(e.agent)||
+   if(!e||!tools.has(e.tool)||!devices.includes(e.device)||!agents.includes(e.agent)||
       !Number.isFinite(e.at)||now-e.at>maxAge||e.at-now>5)continue
    const key=[e.agent,e.device,e.tool].join('/')
    if(e.at<=(seen.get(key)||0))continue
    seen.set(key,e.at)
-   batch.set(key,{i:tools.get(e.tool),color:colors.get(e.device),device:e.device,agent:agents.indexOf(e.agent)})
+   const agent=agents.indexOf(e.agent)
+   const color=e.agent==='HAL'||e.device==='Server'?agentColors[agent]:remoteColors.get(e.device)
+   batch.set(key,{i:tools.get(e.tool),color,device:e.device,agent})
  }
  let changed=batch.size>0
  for(const [key,e] of batch){
@@ -223,7 +228,7 @@ function receive(events,running=[],maxAge=40){
      // No recent tool during this turn. Hold the model icon without inventing a pulse.
      if(!key){
        key=name+'/Server/Intelligence'
-       lights.set(key,{agent,device:'Server',color:colors.get('Server'),i:tools.get('Intelligence')})
+       lights.set(key,{agent,device:'Server',color:agentColors[agent],i:tools.get('Intelligence')})
      }
      lights.get(key).until=Infinity
    }else key=null

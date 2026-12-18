@@ -30,6 +30,20 @@ phone-signal state is writable.
 The companion HAL reader is not vendored. Calendar/usage collection requires
 its separately configured runtime. The fictional demo needs neither integration.
 
+## Optional paper portfolio
+
+The host runs `scripts/portfolio.py` from the feed collector. Set `BOOK` to
+the path of a compatible local simulation database. The sample schema is in
+[`tests/test_portfolio.py`](../tests/test_portfolio.py). The collector opens
+SQLite in read-only mode and checks that equity agrees with starting cash plus
+realised and unrealised profit or loss. Missing or inconsistent data makes the
+panel unavailable.
+
+Only totals, counts, status and freshness information enter the feed. Pending
+counts signals awaiting a decision. Executed counts all simulated trades,
+including closed positions. The dashboard flags stale prices and saved data.
+The simulator and its database stay on the host.
+
 ## Activity indicators
 
 The foreground TV listens at `/api/activity` through its native client. The
@@ -41,6 +55,9 @@ For a live deployment, review the host paths in `scripts/collect_feed.py` and
 the user service template. The optional watcher reads local HAL progress and
 a bounded tail of recent Codex session files. It writes only agent status and
 events with tool category, device and time into `state/feed/activity.json`.
+The watcher can also read a running flag and timestamps from the optional
+`~/.local/state/glasses-bridge/activity.json` file. Adjust the example paths in
+`scripts/knowledge_activity.py` to recognise local vault and memory operations.
 Keep session permissions private. Do not mount session files in the API container.
 
 Adjust the checkout path in `scripts/tv-live-activity.service` before installing

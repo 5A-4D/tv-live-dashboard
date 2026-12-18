@@ -3,8 +3,16 @@ import json
 from pathlib import Path
 import shlex
 import time
+from functools import lru_cache
+
+if __package__:
+    from . import knowledge_activity as knowledge
+else:
+    import knowledge_activity as knowledge
 
 HAL_EVENTS = {
+    'Memory recalled': 'Memory', 'Memory saved': 'Memory', 'Memory file change': 'Memory',
+    'Vault file change': 'Obsidian',
     'Discord request accepted': 'Discord', 'Codex turn started': 'Intelligence',
     'Running shell command': 'Development', 'Starting file change': 'Development',
     'Calling tool': 'Tools', 'Searching the web': 'Web', 'Response drafted': 'Intelligence',
@@ -15,7 +23,16 @@ TOOLS = {'web_search': 'Web', 'apply_patch': 'Development', 'image_gen': 'Creati
          'write_stdin': 'Development'}
 
 
-def command_category(command):
+def command_category(command, cwd=knowledge.PROJECTS):
+    return command_labels(command, cwd)[0]
+
+
+def command_labels(command, cwd=knowledge.PROJECTS):
+    labels = tuple(dict.fromkeys(knowledge.shell_labels(command, cwd)))
+    return labels or (_executable_category(command),)
+
+
+def _executable_category(command):
     """Recognise the leading executable only. Do not infer actions from prose."""
     if not isinstance(command, str):
         return 'Development'
@@ -53,7 +70,7 @@ def codex_events(root, now, excluded):
                 yield at, 'Intelligence' if label == 'start' else label
 
 
-def codex_records(path):
+def codex_records(path, *, completed_only=False):
     try:
         with path.open('rb') as stream:
             offset = max(0, stream.seek(0, 2) - 262144)
@@ -61,30 +78,109 @@ def codex_records(path):
             lines = stream.read(262144).splitlines()
     except OSError:
         return
+    cwd = knowledge.PROJECTS
     for line in lines[bool(offset):]:
-        if not any(k in line for k in (b'_call"', b'task_started"', b'task_complete"', b'turn_aborted"', b'task_aborted"')):
+        if not any(k in line for k in (b'_call"', b'task_started"', b'task_complete"',
+                                       b'turn_aborted"', b'task_aborted"', b'"turn_context"',
+                                       b'"item_completed"', b'"patch_apply_end"')):
             continue
         try:
             entry = json.loads(line)
             payload = entry['payload']
-            kind = payload['type']
-            if entry['type'] == 'event_msg' and kind in ('task_started', 'task_complete', 'turn_aborted', 'task_aborted'):
-                label = 'start' if kind == 'task_started' else 'stop'
-            elif entry['type'] != 'response_item':
+            if completed_only and (entry['type'] != 'event_msg' or payload.get('type') != 'item_completed'):
                 continue
-            elif kind in ('function_call', 'custom_tool_call'):
-                name = payload['name']
-                label = TOOLS.get(name, 'Tools')
-                if name in ('shell_command', 'exec_command'):
-                    args = json.loads(payload.get('arguments', '{}'))
-                    if isinstance(args, dict):
-                        label = command_category(args.get('cmd', args.get('command')))
-            else:
-                label = CALLS.get(kind)
-            if label:
+            if entry['type'] == 'turn_context':
+                cwd = knowledge.local_path(payload.get('cwd'), knowledge.PROJECTS) or knowledge.PROJECTS
+                continue
+            for label in dict.fromkeys(record_labels(entry['type'], payload, cwd)):
                 yield entry['timestamp'], label
-        except (ValueError, TypeError, KeyError, RecursionError):
+        except (ValueError, TypeError, KeyError, RecursionError, AttributeError):
             continue
+
+
+def record_labels(entry_type, payload, cwd):
+    kind = payload['type']
+    if entry_type == 'event_msg':
+        if kind in ('task_started', 'task_complete', 'turn_aborted', 'task_aborted'):
+            yield 'start' if kind == 'task_started' else 'stop'
+        # Newer clients wrap commands in an exec tool. Use the structured
+        # completed item, never JavaScript source, stdout or message text.
+        if kind == 'item_completed':
+            item = payload.get('item', {})
+            base = knowledge.local_path(item.get('cwd'), cwd) or cwd
+            if item.get('type') == 'Extension' and item.get('kind') == 'web.search':
+                yield 'Web'
+            elif item.get('type') == 'CommandExecution':
+                yield from knowledge.shell_labels(item.get('command'), base)
+            elif item.get('type') in ('Patch', 'FileChange'):
+                yield from changed_files(item.get('changes'), base)
+            elif item.get('type') == 'McpToolCall':
+                if label := knowledge.tool_label(item.get('tool')):
+                    yield label
+        elif kind == 'patch_apply_end':
+            yield from changed_files(payload.get('changes'), cwd)
+    elif entry_type == 'response_item':
+        if kind in ('function_call', 'custom_tool_call'):
+            name = payload['name']
+            if name in ('shell_command', 'exec_command'):
+                args = json.loads(payload.get('arguments', '{}'))
+                base = knowledge.local_path(args.get('workdir') or args.get('cwd'), cwd) or cwd
+                yield from command_labels(args.get('cmd', args.get('command')), base)
+            elif name == 'apply_patch':
+                text = payload.get('input') or payload.get('arguments')
+                if isinstance(text, str) and text.lstrip().startswith('{'):
+                    text = json.loads(text).get('patch')
+                yield from tuple(knowledge.patch_labels(text, cwd)) or ('Development',)
+            else:
+                yield knowledge.tool_label(name) or TOOLS.get(name, 'Tools')
+        elif kind in CALLS:
+            yield CALLS[kind]
+
+
+def changed_files(changes, cwd):
+    if isinstance(changes, (list, dict)):
+        for change in changes:
+            path = change.get('path') if isinstance(change, dict) else change
+            if label := knowledge.path_label(path, cwd):
+                yield label
+
+
+@lru_cache(maxsize=8)
+def completed_labels(path, modified_ns):
+    # Cache only fixed categories and timestamps, keyed by rollout version.
+    return tuple((at, label) for at, label in codex_records(path, completed_only=True)
+                 if label in ('Obsidian', 'Memory', 'Web') and isinstance(at, str))
+
+
+@lru_cache(maxsize=8)
+def session_file(root, session):
+    for path in root.glob('????/??/??/rollout-*.jsonl'):
+        if path.stem.endswith('-' + session):
+            return path
+    # A new session may appear after the first poll. Don't cache misses.
+    raise FileNotFoundError
+
+
+def hal_completions(root, request, intervals, now, timestamp):
+    # HAL sessions are excluded from standalone Codex signals. Recover web
+    # extensions for this turn and knowledge labels for clipped commands only.
+    session = request.get('session_id')
+    start = timestamp(request.get('started_at'))
+    end = timestamp(request.get('completed_at')) or now
+    if not isinstance(session, str) or not session or start is None or end < now - 40:
+        return
+    try:
+        path = session_file(root, session)
+        stamp = path.stat().st_mtime_ns
+    except OSError:
+        return
+    if -5 <= now - stamp / 1e9 <= 40:
+        for at, label in completed_labels(path, stamp):
+            moment = timestamp(at)
+            if moment is None or not start <= moment <= end:
+                continue
+            if label == 'Web' or any(a <= moment < b for a, b in intervals):
+                yield at, label
 
 
 def signals(progress, sessions, now, ready, started, timestamp, codex_source=codex_events):
@@ -109,15 +205,30 @@ def signals(progress, sessions, now, ready, started, timestamp, codex_source=cod
         events = request.get('events')
         if not ready or not isinstance(events, list) or (started and (timestamp(request.get('started_at')) or 0) < started):
             continue
+        clipped = []
         for event in events:
             if not isinstance(event, dict):
                 continue
             summary = event.get('summary')
             label = HAL_EVENTS.get(summary) if isinstance(summary, str) else None
             if summary == 'Running shell command':
-                label = command_category(event.get('detail'))
+                detail = event.get('detail')
+                at = timestamp(event.get('at'))
+                if at is None or not 0 <= now - at <= 40:
+                    continue
+                if clipped:
+                    clipped[-1][1] = min(clipped[-1][1], at)
+                if isinstance(detail, str) and detail.endswith('...'):
+                    clipped.append([at, now + 1])
+                for category in command_labels(detail):
+                    record('HAL', event.get('at'), category)
+                continue
+            if summary == 'Calling tool':
+                label = knowledge.tool_label(event.get('detail')) or label
             if label:
                 record('HAL', event.get('at'), label)
+        for at, label in hal_completions(sessions, request, clipped, now, timestamp):
+            record('HAL', at, label)
     for at, label in codex_source(sessions, now, excluded):
         record('Codex', at, label)
     return [{'agent': agent, 'device': 'Server', 'tool': label, 'at': at}

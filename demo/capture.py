@@ -47,6 +47,13 @@ def capture(output, executable=None):
             assert '82% left' in page.locator('#codexPreview').inner_text()
             assert page.evaluate("document.querySelector('.usage-bar').getBoundingClientRect().right < document.getElementById('newsPanel').getBoundingClientRect().left")
             assert page.evaluate('document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth')
+            assert page.locator('.reminder-row .priority').all_text_contents() == ['1', '2', '3', '4']
+            assert page.locator('.portfolio-value').inner_text() == '$10,342.75'
+            assert page.locator('.portfolio-pending strong').inner_text() == '3'
+            assert page.locator('.portfolio-executed strong').inner_text() == '12'
+            page.locator('#portfolioButton').click()
+            assert '+$342.75' in page.locator('#overlayContent').inner_text()
+            page.evaluate("window.halKey('back')")
             page.locator('#workButton').click()
             assert page.locator('.work-day').count() == 7
             page.evaluate("window.halKey('back')")
@@ -99,7 +106,7 @@ def capture(output, executable=None):
             page.screenshot(path=str(output), full_page=False, animations='allow')
             result = {'viewport': '1920x1080', 'fictional_data_only': True,
                       'external_requests': len(blocked), 'javascript_errors': len(errors),
-                      'checks': ['layout', 'widgets', 'activity flow', 'weekly bar', 'week view', 'reminder details',
+                      'checks': ['layout', 'widgets', 'activity flow', 'weekly bar', 'paper portfolio', 'week view', 'reminder details',
                                  'remote navigation', 'app bridge', 'offline cache', 'recovery'],
                       'screenshot': str(output.relative_to(ROOT))}
             print(json.dumps(result))
